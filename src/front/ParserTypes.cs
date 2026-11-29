@@ -44,13 +44,12 @@ namespace Best_language.src.front
         public override string PrintName => $"{GetType().Name}: target.{Name}";
         public override IEnumerable<AstNode> Children => [Target];
     }
-    public class ArrayAccessExpression(string target, Expression idx) : Expression
+    public class ArrayAccessExpression(Expression target, Expression idx) : Expression
     {
-        public string Target { get; } = target;
+        public Expression Target { get; } = target;
         public Expression Idx { get; } = idx;
 
-        public override string PrintName => $"{GetType().Name}: {Target}";
-        public override IEnumerable<AstNode> Children => [Idx];
+        public override IEnumerable<AstNode> Children => [Idx, Target];
     }
     public class BoolExpression(bool value, TypeSymbol type) : Expression
     {

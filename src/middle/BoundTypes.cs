@@ -194,13 +194,12 @@ namespace Best_language.src.middle
         public override string PrintName => $"{GetType().Name}: {Field} ({Target.Type})";
         public override IEnumerable<BoundNode> Children => [Target];
     }
-    public class BoundArrayAccessExpression(VariableSymbol variable, BoundExpression idx, TypeSymbol type) : BoundExpression(type)
+    public class BoundArrayAccessExpression(BoundExpression target, BoundExpression idx, TypeSymbol type) : BoundExpression(type)
     {
-        public VariableSymbol Variable { get; } = variable;
+        public BoundExpression Target { get; } = target;
         public BoundExpression Idx { get; } = idx;
 
-        public override string PrintName => $"{GetType().Name}: {Variable}";
-        public override IEnumerable<BoundNode> Children => [Idx];
+        public override IEnumerable<BoundNode> Children => [Idx, Target];
     }
     public class FieldSymbol(string name, TypeSymbol type, int offset)
     {
@@ -208,7 +207,7 @@ namespace Best_language.src.middle
         public TypeSymbol Type { get; } = type;
         public int Offset { get; } = offset;
 
-        public override string ToString() => $"{Name}, {Offset} ({Type})";
+        public override string ToString() => $"name: {Name}, offset: {Offset} ({Type})";
     }
     public class BoundBoolExpression(bool value, TypeSymbol type) : BoundExpression(type)
     {
@@ -277,6 +276,10 @@ namespace Best_language.src.middle
         public bool TryAddStruct(StructTypeSymbol type, List<string> names)
         {
             return _userStructs[^1].TryAdd(type.Name, (type, names));
+        }
+        public void UpdateStruct(StructTypeSymbol type, List<string> names)
+        {
+            _userStructs[^1][type.Name] = (type, names);
         }
         public bool TryAddFunction(string name, FunctionTypeSymbol type)
         {

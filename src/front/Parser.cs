@@ -1,4 +1,5 @@
 using Best_language.src.middle;
+using System.Data;
 using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Runtime.InteropServices;
@@ -305,11 +306,20 @@ namespace Best_language.src.front
 
                         while (_idx < _tokens.Count && _tokens[_idx].kind is TokenKind.Dot or TokenKind.Arrow)
                         {
-                            isArrow = Consume(TokenKind.Arrow);
+                            if (Consume(TokenKind.Arrow)) isArrow = true;
+                            else Consume(TokenKind.Dot);
                             name = Requires(true, TokenKind.Indent);
 
                             var tmp = isArrow ? new UnaryExpression(Operation.Dereference, left) : left;
                             left = new MemberAccessExpression(tmp, name);
+                        }
+                        while (Consume(TokenKind.RightBracket))
+                        {
+                            Expression idx = GetExpression();
+
+                            Requires(TokenKind.LeftBracket);
+
+                            left = new ArrayAccessExpression(left, idx);
                         }
                         break;
                     }
@@ -330,13 +340,17 @@ namespace Best_language.src.front
                 case TokenKind.Indent when _tokens[_idx + 1].kind is TokenKind.RightBracket:
                     {
                         string name = _tokens[_idx++].val!;
-                        _idx++;
 
-                        Expression idx = GetExpression();
+                        left = new VariableExpression(name);
 
-                        Requires(TokenKind.LeftBracket);
+                        while (Consume(TokenKind.RightBracket))
+                        {
+                            Expression idx = GetExpression();
 
-                        left = new ArrayAccessExpression(name, idx);
+                            Requires(TokenKind.LeftBracket);
+
+                            left = new ArrayAccessExpression(left, idx);
+                        }
                         break;
                     }
                 case TokenKind.Indent:
@@ -501,7 +515,7 @@ namespace Best_language.src.front
 
                 string name;
                 TypeSymbol? subType = null;
-                bool unknownLength = false;
+                List<int> arrLengths = [];
                 Expression? ex = null;
 
                 while (Consume(TokenKind.Multiply))
@@ -512,26 +526,38 @@ namespace Best_language.src.front
                 name = Requires(true, TokenKind.Indent);
                 _scopes.TryAddVariable(name, NameKind.Variable);
 
-                if (Consume(TokenKind.RightBracket))
+                while (Consume(TokenKind.RightBracket))
                 {
-                    if (Consume(TokenKind.LeftBracket)) unknownLength = true;
+                    if (Consume(TokenKind.LeftBracket)) arrLengths.Add(-1);
                     else
                     {
                         NumberExpression num = (NumberExpression)GetExpression();
                         Requires(TokenKind.LeftBracket);
-                        if (convertArray) subType = typeTable.GetPointer(type!);
-                        else subType = new ArrayTypeSymbol(name, (int)num.Value, type!);
+
+                        arrLengths.Add(checked((int)num.Value));
                     }
                 }
 
                 if (Consume(TokenKind.Equals)) ex = GetExpression();
 
-                if (unknownLength)
+                for (int i = arrLengths.Count - 1; i > -1; i--)
                 {
-                    if (ex is null) throw new ArgumentException("Cannot declare array");
-                    if (ex is not ArrayExpression arr) throw new ArgumentException("Expected array expression");
-                    if (convertArray) subType = typeTable.GetPointer(type!);
-                    else subType = new ArrayTypeSymbol(name, arr.Right.Count, type!);
+                    if (convertArray && i == 0)
+                    {
+                        subType = typeTable.GetPointer(subType is not null ? subType : type!);
+                        break;
+                    }
+
+                    if (i != 0 && arrLengths[i] == -1) throw new ArgumentException("Expected size of array.");
+                    if (i == 0 && arrLengths[i] == -1)
+                    {
+                                            if (ex is null) throw new ArgumentException("Cannot declare array.");
+                    if (ex is not ArrayExpression arr) throw new ArgumentException("Expected array expression.");
+
+                        arrLengths[i] = arr.Right.Count;
+                    }
+
+                    else subType = new ArrayTypeSymbol(name, arrLengths[i], subType is not null ? subType : type!);
                 }
 
                 variables.Variables.Add(new VariableDeclaration(name, subType is not null ? subType : type!, ex));
@@ -608,7 +634,7 @@ namespace Best_language.src.front
 
             Requires(TokenKind.RightBrace);
 
-            List<TypeSymbol> types = [];
+            List<FieldType> field = [];
             List<string> names = [];
 
             TypeSymbol type = ParseType();
@@ -627,7 +653,20 @@ namespace Best_language.src.front
                 while (Consume(TokenKind.Multiply)) type = typeTable.GetPointer(type);
 
                 names.Add(Requires(true, TokenKind.Indent));
-                types.Add(type);
+
+                List<int> sizes = [];
+
+                while (Consume(TokenKind.RightBracket))
+                {
+                    NumberExpression num = (NumberExpression)GetExpression();
+                    Requires(TokenKind.LeftBracket);
+
+                    sizes.Add((int)num.Value);
+                }
+
+                for (int i = sizes.Count - 1; i > -1; i--) type = new ArrayTypeSymbol(names[^1], sizes[i], type);
+
+                field.Add(new(type));
 
                 if (Consume(TokenKind.SemiColon))
                 {
@@ -640,7 +679,7 @@ namespace Best_language.src.front
                 throw new ArgumentException("Unknown syntax for struct");
             }
 
-            return new StructDeclaration(new(structName, GetSizeForStruct(types, out var alignment), alignment, types), names);
+            return new StructDeclaration(new(structName, -1, -1, field), names);
         }                                     
 
         private FuncDeclaration ParseFunction(TypeSymbol type)

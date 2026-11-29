@@ -235,9 +235,9 @@ namespace Best_language.src.middle
 
                         var right = LowerExpression(binary.Right);
 
-                        Emit(new IrVariable(result, EmitConstant(isAnd ? 1UL : 0UL, binary.Type)));
-
                         Emit(isAnd ? new IrJumpIfNotTrue(right, endLabel) : new IrJumpIfTrue(right, endLabel));
+
+                        Emit(new IrVariable(result, EmitConstant(isAnd ? 1UL : 0UL, binary.Type)));
 
                         Emit(new IrLabel(endLabel));
                         return result;

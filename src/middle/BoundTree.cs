@@ -130,8 +130,18 @@ namespace Best_language.src.middle
                     }
                 case StructDeclaration @struct:
                     {
-                        if (@struct.Type.Name is not null && !_scopes.TryAddStruct(@struct.Type, @struct.Names))
-                            throw new ArgumentException($"Enum with same name already exist {@struct.Type.Name}");
+                        if (!_scopes.TryAddStruct(@struct.Type, @struct.Names))
+                            throw new ArgumentException($"Struct with same name already exist {@struct.Type.Name}");
+
+                        foreach (var field in @struct.Type.Fields)
+                        {
+                            field.Type = ResolveEnumType(field.Type);
+                            field.Type = ResolveStructType(field.Type);
+                        }
+
+                        StructTypeSymbol structType = new(@struct.Type.Name, GetSizeForStruct(@struct.Type.Fields, out var alignment), alignment, @struct.Type.Fields);
+
+                        _scopes.UpdateStruct(structType, @struct.Names);
 
                         BoundVariablesDeclaration variables = new();
 
@@ -295,14 +305,16 @@ namespace Best_language.src.middle
 
                         var idx = BindExpression(member.Idx);
 
-                        _scopes.TryGetVariable(member.Target, out var variable);
+                        var target = BindExpression(member.Target);
 
                         if (idx.Type is not IntegerTypeSymbol) throw new ArgumentException("Expected integer");
 
-                        if (variable.Type is ArrayTypeSymbol tmp)
-                            return new BoundArrayAccessExpression(variable, idx, tmp.Type);
-                        else if (variable.Type is PointerTypeSymbol pt)
-                            return new BoundArrayAccessExpression(variable, idx, pt.ElementType);
+                        if (target.Type is ArrayTypeSymbol tmp)
+                            return new BoundArrayAccessExpression(target, idx, tmp.Type);
+
+                        else if (target.Type is PointerTypeSymbol pt)
+                            return new BoundArrayAccessExpression(target, idx, pt.ElementType);
+
                         else throw new ArgumentException("Expected array or pointer");
                     }
                 case FuncExpression func:
@@ -370,7 +382,7 @@ namespace Best_language.src.middle
                             {
                                 ArrayTypeSymbol arrT => arrT.Type,
                                 PointerTypeSymbol pointer => pointer.ElementType,
-                                StructTypeSymbol st => st.Types[i],
+                                StructTypeSymbol st => st.Fields[i],
                                 _ => throw new ArgumentException("Expected struct or array type.")
                             };
                             if (arr.Right.Count > i)

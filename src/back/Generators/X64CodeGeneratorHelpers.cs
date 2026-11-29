@@ -177,6 +177,124 @@ namespace Best_language.src.back.Generators
             }
         }
 
+        private void OperationBinaryPointerGen(IrBinary binary)
+        {
+            X64Register l = GetRegisterSame(binary.Left.Type);
+            X64Register r = GetRegisterSame(binary.Right.Type) + 1;
+
+            bool RightPointer = binary.Right.Type is PointerTypeSymbol;
+            bool LeftPointer = binary.Left.Type is PointerTypeSymbol;
+
+            LoadValue(binary.Left, l);
+            LoadValue(binary.Right, r);
+
+            switch (binary.Op)
+            {
+                case Operation.Plus:
+                case Operation.Minus:
+                    if (LeftPointer && RightPointer)
+                    {
+                        PointerTypeSymbol tmp = (PointerTypeSymbol)binary.Left.Type;
+                        var rax = X64Operand.Reg(X64Register.rax);
+                        var left = X64Operand.Reg(l);
+                        var right = X64Operand.Reg(r);
+                        var divisor = X64Operand.Reg(X64Register.r10);
+
+                        Emit(new(X64Opcode.sub, left, right));
+                        Emit(new(X64Opcode.cqo));
+                        Emit(new(X64Opcode.mov, divisor, X64Operand.Imm(X64Size.qword, GetTypeSize(tmp.ElementType))));
+                        Emit(new(X64Opcode.idiv, divisor));
+                        break;
+                    }
+                    if (LeftPointer)
+                    {
+                        PointerTypeSymbol tmp = (PointerTypeSymbol)binary.Left.Type;
+                        Emit(new(X64Opcode.imul, X64Operand.Reg(r), X64Operand.Reg(r), X64Operand.Imm(X64Size.@byte, GetTypeSize(tmp.ElementType))));
+                        Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
+                    }
+                    else 
+                    {
+                        PointerTypeSymbol tmp = (PointerTypeSymbol)binary.Right.Type;
+                        Emit(new(X64Opcode.imul, X64Operand.Reg(l), X64Operand.Reg(l), X64Operand.Imm(X64Size.@byte, GetTypeSize(tmp.ElementType))));
+                        Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(r), X64Operand.Reg(l)));
+                    }
+                    break;
+
+                case >= Operation.LessThan and <= Operation.NotEquals:
+                    Compare(GetOpcodeFromOperationInt(binary.Op), l, r, GetX64Size(binary.Result.Type));
+                    break;
+                default:
+                    throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
+            }
+        }
+        private void OperationBinaryFloatGen(IrBinary binary)
+        {
+            LoadValue(binary.Left, X64Register.xmm0);
+            LoadValue(binary.Right, X64Register.xmm1);
+
+            int size = GetSlotSize(binary.Left);
+
+            bool isFloat = size == 4;
+
+            switch (binary.Op)
+            {
+                case >= Operation.PlusEquals and <= Operation.Divide:
+                    Emit(new(GetOpcodeFromOperationFloat(binary.Op, isFloat), X64Operand.Reg(X64Register.xmm0), X64Operand.Reg(X64Register.xmm1)));
+                    break;
+
+                case >= Operation.LessThan and <= Operation.NotEquals:
+                    CompareFloat(GetOpcodeFromOperationFloat(binary.Op, isFloat), isFloat);
+                    break;
+
+                default:
+                    throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
+            }
+        }
+        private void OperationBinaryGen(IrBinary binary)
+        {
+            X64Register l = GetRegisterSame(binary.Left.Type);
+            X64Register r = GetRegisterSame(binary.Left.Type) + 1;
+
+            LoadValue(binary.Left, l);
+            LoadValue(binary.Right, r);
+
+            switch (binary.Op)
+            {
+                case >= Operation.PlusEquals and <= Operation.BitOr:
+                    Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
+                    break;
+
+                case >= Operation.LessThan and <= Operation.NotEquals:
+                    Compare(GetOpcodeFromOperationInt(binary.Op), l, r, GetX64Size(binary.Result.Type));
+                    break;
+
+                case Operation.Divide:
+                    Emit(new(GetConvertor(l)));
+                    Emit(new(X64Opcode.idiv, X64Operand.Reg(r)));
+                    break;
+
+                case Operation.DivisionRem:
+                    Emit(new(GetConvertor(l)));
+                    Emit(new(X64Opcode.idiv, X64Operand.Reg(r)));
+                    Emit(new(X64Opcode.mov, X64Operand.Reg(l), X64Operand.Reg(l + 2)));
+                    break;
+                case Operation.LeftShift:
+                    Emit(new(X64Opcode.shl,
+                             X64Operand.Reg(l),
+                             X64Operand.Reg(X64Register.cl)));
+                    break;
+
+                case Operation.RightShift:
+                    Emit(new(X64Opcode.sar,
+                             X64Operand.Reg(l),
+                             X64Operand.Reg(X64Register.cl)));
+                    break;
+
+                default:
+                    throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
+            }
+        }
+
         private static X64Opcode GetOpcodeFromOperationInt(Operation op) => op switch
         {
             Operation.PlusEquals or Operation.Plus => X64Opcode.add,
@@ -461,7 +579,7 @@ namespace Best_language.src.back.Generators
         {
             IntegerTypeSymbol or FloatTypeSymbol or BoolTypeSymbol or PointerTypeSymbol => GetTypeSize(type),
             ArrayTypeSymbol arr => GetTypeAlignment(arr.Type),
-            StructTypeSymbol st => GetTypeAlignment(st),
+            StructTypeSymbol st => st.Alignment,
             _ => throw new NotImplementedException(""),
         };
         private static X64Register GetRegisterSame(int size) => size switch

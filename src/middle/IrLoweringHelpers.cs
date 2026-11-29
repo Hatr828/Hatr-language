@@ -61,6 +61,10 @@ namespace Best_language.src.middle
             IntegerTypeSymbol tmp => (int)tmp.Size,
             FloatTypeSymbol tmp => (int)tmp.Size,
             PointerTypeSymbol => 8,
+            ArrayTypeSymbol arr => arr.Size * GetTypeSize(arr.Type),
+            StructTypeSymbol st => st.Size,
+            EnumTypeSymbol @enum => GetTypeSize(@enum.EnumType),
+
             _ => throw new ArgumentException("")
         };
 
@@ -108,13 +112,16 @@ namespace Best_language.src.middle
                     }
                 case BoundArrayAccessExpression arrayAccess:
                     {
-                        var variable = ResolveVariable(arrayAccess.Variable);
-                        IrValue baseAddress = variable;
+                        IrValue baseAddress;
+                        int baseOffset = 0;
 
-                        if (arrayAccess.Variable.Type is ArrayTypeSymbol)
+                        if (arrayAccess.Target.Type is ArrayTypeSymbol)
                         {
-                            baseAddress = NewIrValue(_typeTable.GetPointer(arrayAccess.Variable.Type));
-                            Emit(new IrUnary(Operation.ReferenceOf, variable, baseAddress));
+                            (baseAddress, baseOffset) = LowerAddress(arrayAccess.Target);
+                        }
+                        else
+                        {
+                            baseAddress = LowerExpression(arrayAccess.Target);
                         }
 
                         var idx = LowerExpression(arrayAccess.Idx);
@@ -126,11 +133,11 @@ namespace Best_language.src.middle
                             idx = idx64;
                         }
 
-                        var elAddress = NewIrValue(_typeTable.GetPointer(arrayAccess.Variable.Type));
                         int sizeOf = GetTypeSize(arrayAccess.Type);
+                        var elAddress = NewIrValue(_typeTable.GetPointer(arrayAccess.Type));
 
                         Emit(new IrIndexedAddress(elAddress, baseAddress, idx, sizeOf));
-                        return (elAddress, 0);
+                        return (elAddress, baseOffset);
                     }
 
                 default: throw new InvalidOperationException($"Cannot take address of {expression}");

@@ -259,15 +259,6 @@ namespace Best_language.src.front
             _ => false,
         };
 
-        private static int GetSizeForStruct(List<TypeSymbol> types, out int alignment)
-        {
-            alignment = 0;
-
-            foreach (var type in types) alignment = Math.Max(alignment, TypeTable.GetTypeSize(type));
-
-            return alignment * types.Count;
-        }
-
         private readonly Dictionary<TokenKind[], TypeSymbol> _types = new(new TokenKindSpanComparer())
         {
             [[TokenKind.Bool]] = typeTable.Bool,
@@ -325,7 +316,7 @@ namespace Best_language.src.front
             }
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
-                throw new InvalidOperationException($"Unknown type: {string.Join(" ", tmp)}");
+                throw new InvalidOperationException($"Unknown field: {string.Join(" ", tmp)}");
             return res;
         }
 

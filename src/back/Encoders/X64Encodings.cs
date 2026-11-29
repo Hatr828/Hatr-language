@@ -308,7 +308,7 @@ namespace Best_language.src.back.Encoders
 
             if (operand.Kind == X64ValueKind.Register)
             {
-                int rm = GetRegisterCode(operand.Register!.Value);
+                int rm = GetRegisterCode(operand.Register!.Value) & 7;
 
                 bytes.Add((byte)(0xC0 | (regField << 3) | rm));
                 return;
@@ -317,7 +317,7 @@ namespace Best_language.src.back.Encoders
 
             if (X64Operand.GetSize(baseRegister) != X64Size.qword) throw new ArgumentException();
 
-            int baseCode = GetRegisterCode(baseRegister);
+            int baseCode = GetRegisterCode(baseRegister) & 7;
             int offset = operand.Offset;
             int mod;
 

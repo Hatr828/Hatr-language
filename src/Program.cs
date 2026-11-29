@@ -22,37 +22,23 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-
-int g;
-
-int
-effect()
-{
-        g = 1;
-        return 1;
-}
-
 int
 main()
 {
-    int x;
+        int x[2];
+        int *p;
 
-    g = 0;
-    x = 0;
-    if(x && effect())
-        return 1;
-    if(g)
-        return 2;
-    x = 1;
-    if(x && effect()) {
-        if(g != 1)
-                return 3;
-    } else {
-        return 4;
-    }
+        x[1] = 7;
+        p = &x[0];
+        p = p + 1;
+
+        if(*p != 7)
+                return 12;
+        if(&x[1] - &x[0] != 1)
+                return 1;
+
+        return 0;
 }
-
-
                 ";
 #endif
             }

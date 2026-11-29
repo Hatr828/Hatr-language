@@ -105,6 +105,7 @@ namespace Best_language.src.middle
             [(Operation.Plus, typeof(PointerTypeSymbol), typeof(IntegerTypeSymbol))] = BinaryRule.PointerArithmetic,
             [(Operation.Plus, typeof(IntegerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerArithmetic,
             [(Operation.Minus, typeof(PointerTypeSymbol), typeof(IntegerTypeSymbol))] = BinaryRule.PointerArithmetic,
+            [(Operation.Minus, typeof(PointerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerArithmetic,
             //
 
             // PointerComparison
@@ -199,17 +200,18 @@ namespace Best_language.src.middle
                     return new BoundBinaryExpression(left.Type, op, left, right);
 
                 case BinaryRule.PointerComparison:
-                    return new BoundBinaryExpression(_typeTable.Int32, op, left, right);
+                    return new BoundBinaryExpression(_typeTable.Int64, op, left, right);
 
                 case BinaryRule.PointerArithmetic:
-                    if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol) goto case default;
+                    if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
+                    {
+                        return new BoundBinaryExpression(_typeTable.Int32, op, left, right);
+                    }
 
                     if (left.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(left.Type, op, left, right);
-                    else if (right.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(right.Type, op, left, right);
+                        return new BoundBinaryExpression(left.Type, op, left, BindConversion(right, _typeTable.Int64));
 
-                    goto default;
+                    return new BoundBinaryExpression(right.Type, op, BindConversion(left, _typeTable.Int64), right);
 
                 default: throw new NotImplementedException();
             }
@@ -410,9 +412,40 @@ namespace Best_language.src.middle
                 return false;
             }
 
-            type = val.Item1.Types[i];
-            offset = val.Item1.Alignment * i;
+            type = val.Item1.Fields[i].Type;
+            offset = val.Item1.Fields[i].Offset;
             return true;
         }
+        
+                private static int GetSizeForStruct(List<FieldType> fields, out int structAlignment)
+        {
+            int offset = 0;
+            structAlignment = 1;
+
+            foreach (var field in fields)
+            {
+                int alignment = GetTypeAlignment(field.Type);
+
+                offset = (offset + alignment - 1) & ~(alignment -1);
+                field.Offset = offset;
+
+                offset += TypeTable.GetTypeSize(field.Type);
+                structAlignment = Math.Max(structAlignment, alignment);
+            }
+
+            return (offset + structAlignment - 1) & ~(structAlignment - 1);
+        }
+
+        public static int GetTypeAlignment(TypeSymbol type) => type switch
+        {
+            IntegerTypeSymbol integer => (int)integer.Size,
+            FloatTypeSymbol fp => (int)fp.Size,
+            EnumTypeSymbol @enum => GetTypeAlignment(@enum.EnumType),
+            PointerTypeSymbol => 8,
+            ArrayTypeSymbol arr => GetTypeAlignment(arr.Type),
+            StructTypeSymbol st => st.Alignment,
+
+            _ => throw new NotImplementedException()
+        };
     }
 }

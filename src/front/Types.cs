@@ -59,13 +59,20 @@ namespace Best_language.src.front
         public Dictionary<string, ulong> Members { get; } = [];
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class StructTypeSymbol(string? name, int size, int alignment, List<TypeSymbol> types) : TypeSymbol(name!)
+    public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields) : TypeSymbol(name!)
     {
-        public List<TypeSymbol> Types { get; } = types;
+        public List<FieldType> Fields { get; } = fields;
         public int Size { get; } = size;
         public int Alignment { get; } = alignment;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
+    }
+    public class FieldType(TypeSymbol type) : TypeSymbol("field")
+    {
+        public TypeSymbol Type { get; set; } = type;
+        public int Offset { get; set; }
+
+        public override string ToString() => $"{GetType().Name} offset: {Offset} ({Type})";
     }
     public class ArrayTypeSymbol(string name, int size, TypeSymbol type) : TypeSymbol(name)
     {
@@ -129,6 +136,8 @@ namespace Best_language.src.front
             FloatTypeSymbol fp => (int)fp.Size,
             EnumTypeSymbol @enum => GetTypeSize(@enum.EnumType),
             PointerTypeSymbol => 8,
+            ArrayTypeSymbol arr => GetTypeSize(arr.Type) * arr.Size,
+            StructTypeSymbol st => st.Size,
 
             _ => throw new NotImplementedException()
         };

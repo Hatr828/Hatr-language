@@ -30,7 +30,6 @@ namespace Best_language.src.back.Printers
 
                     case >= X64Opcode.mov and <= X64Opcode.add:
                     case >= X64Opcode.movss and <= X64Opcode.movq:
-                    case X64Opcode.imul:
                         sb.AppendLine($"    {instruction.Opcode} " +
                             $"{GetStringFromOperand(instruction.Operands[0])}," +
                             $" {GetStringFromOperand(instruction.Operands[1])}");
@@ -39,6 +38,10 @@ namespace Best_language.src.back.Printers
                     case >= X64Opcode.push and <= X64Opcode.setnp:
                         sb.AppendLine($"    {instruction.Opcode} " +
                             $"{GetStringFromOperand(instruction.Operands[0])}");
+                        break;
+
+                    case X64Opcode.imul:
+                        AppendInstructionVaries(sb, instruction);
                         break;
 
                     default:
@@ -64,7 +67,7 @@ namespace Best_language.src.back.Printers
 
                     string offset = operand.Offset >= 0 ? $"+{operand.Offset}" : operand.Offset.ToString()!;
 
-                    return $"{operand.Offset} [{address}{offset}]";
+                    return $"{operand.Size} [{address}{offset}]";
                 case X64ValueKind.Label:
                     return $"{operand.Name}";
 
@@ -74,6 +77,19 @@ namespace Best_language.src.back.Printers
                 default:
                     throw new ArgumentException($"Unknow operand: {operand}");
             }
+        }
+
+        private static void AppendInstructionVaries(StringBuilder sb, X64Instruction instruction)
+        {
+            sb.Append("    " + instruction.Opcode + " ");
+            for (int i = 0; i < instruction.Operands.Length; i++)
+            {
+                if (i != 0) sb.Append(", ");
+
+                sb.Append(GetStringFromOperand(instruction.Operands[i]));
+            }
+
+            sb.AppendLine();
         }
 
         private static void AppendDataSection(StringBuilder sb, List<byte> globalData, Dictionary<string, int> dataOffset)
