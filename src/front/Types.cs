@@ -9,57 +9,59 @@ using System.Text;
 
 namespace Best_language.src.front
 {
-    public abstract class TypeSymbol(string name)
+    public abstract class TypeSymbol(string name, bool isConst)
     {
         public string Name { get; set; } = name;
+        public bool isConst { get; } = isConst;
     }
 
-    public class UndefineTypeSymbol(string name) : TypeSymbol(name);
+    public class UndefineTypeSymbol(string name) : TypeSymbol(name, false);
 
-    public class IntegerTypeSymbol(string name, TypeSize size, bool isSigned) : TypeSymbol(name)
+    public class IntegerTypeSymbol(string name, TypeSize size, bool isSigned, bool isConst = false) : TypeSymbol(name, isConst)
     {
         public TypeSize Size { get; } = size;
         public bool IsSigned { get; } = isSigned;
         public override string ToString() => $"{GetType().Name} ({Name}: {Size}, {IsSigned})";
     }
 
-    public class FloatTypeSymbol(string name, TypeSize size) : TypeSymbol(name)
+    public class FloatTypeSymbol(string name, TypeSize size, bool isConst = false) : TypeSymbol(name, isConst)
     {
         public TypeSize Size { get; } = size;
         public override string ToString() => $"{GetType().Name} ({Name}: {Size})";
     }
 
-    public class BoolTypeSymbol() : TypeSymbol("bool")
+    public class BoolTypeSymbol(bool isConst = false) : TypeSymbol("bool", isConst)
     {
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class VoidTypeSymbol() : TypeSymbol("void")
+    public class VoidTypeSymbol() : TypeSymbol("void", false)
     {
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class PointerTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*")
+    public class PointerTypeSymbol(TypeSymbol elementType, bool isConst = false) : TypeSymbol($"{elementType}*", elementType.isConst)
     {
         public TypeSymbol ElementType { get; set; } = elementType;
+        public bool isPointerConst { get; } = isConst;
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class TypedefTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*")
+    public class TypedefTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*", elementType.isConst)
     {
         public TypeSymbol ElementType { get; } = elementType;
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
 
-    public class EnumTypeSymbol(string? name, IntegerTypeSymbol enumType) : TypeSymbol(name!)
+    public class EnumTypeSymbol(string? name, IntegerTypeSymbol enumType, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public IntegerTypeSymbol EnumType { get; } = enumType;
 
         public Dictionary<string, ulong> Members { get; } = [];
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields) : TypeSymbol(name!)
+    public class UnionTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
         public int Size { get; } = size;
@@ -67,21 +69,29 @@ namespace Best_language.src.front
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class FieldType(TypeSymbol type) : TypeSymbol("field")
+    public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
+    {
+        public List<FieldType> Fields { get; } = fields;
+        public int Size { get; } = size;
+        public int Alignment { get; } = alignment;
+
+        public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
+    }
+    public class FieldType(TypeSymbol type) : TypeSymbol("field", false)
     {
         public TypeSymbol Type { get; set; } = type;
         public int Offset { get; set; }
 
         public override string ToString() => $"{GetType().Name} offset: {Offset} ({Type})";
     }
-    public class ArrayTypeSymbol(string name, int size, TypeSymbol type) : TypeSymbol(name)
+    public class ArrayTypeSymbol(string name, int size, TypeSymbol type) : TypeSymbol(name, type.isConst)
     {
         public TypeSymbol Type { get; } = type;
         public int Size { get; } = size;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class FunctionTypeSymbol(TypeSymbol returnType, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function")
+    public class FunctionTypeSymbol(TypeSymbol returnType, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
     {
         public TypeSymbol ReturnType { get; } = returnType;
         public List<TypeSymbol> ParamsTypes { get; } = paramsTypes ?? [];
@@ -115,6 +125,7 @@ namespace Best_language.src.front
         public IntegerTypeSymbol Char { get; } = new("char", TypeSize.@byte, true);
         public UndefineTypeSymbol Enum { get; } = new UndefineTypeSymbol("enum");
         public UndefineTypeSymbol Struct { get; } = new UndefineTypeSymbol("struct");
+        public UndefineTypeSymbol Union { get; } = new UndefineTypeSymbol("union");
 
         private readonly Dictionary<TypeSymbol, PointerTypeSymbol> _pointers = [];
 
@@ -129,7 +140,6 @@ namespace Best_language.src.front
             return pointerType;
         }
 
-
         public static int GetTypeSize(TypeSymbol type) => type switch
         {
             IntegerTypeSymbol integer => (int)integer.Size,
@@ -138,6 +148,7 @@ namespace Best_language.src.front
             PointerTypeSymbol => 8,
             ArrayTypeSymbol arr => GetTypeSize(arr.Type) * arr.Size,
             StructTypeSymbol st => st.Size,
+            UnionTypeSymbol union => union.Size,
 
             _ => throw new NotImplementedException()
         };

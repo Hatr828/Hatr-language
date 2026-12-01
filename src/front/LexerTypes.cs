@@ -27,12 +27,13 @@ namespace Best_language.src.front
 
     public enum TokenKind : byte
     {
-        Typedef, SizeOf,
+        Typedef, Sizeof,
         Arrow,
 
         // Do not move
         Int,
-        Enum, Struct,
+        Const,
+        Enum, Struct, Union,
         Void,
         Long, Char, Short, Bool, Float,  Double,
         Signed,  UnSigned,
@@ -84,7 +85,11 @@ namespace Best_language.src.front
         public readonly static Dictionary<string, TokenKind> keywords = new()
         {
             ["typedef"] = TokenKind.Typedef,
+            ["sizeof"] = TokenKind.Sizeof,
 
+            ["const"] = TokenKind.Const,
+
+            ["union"] = TokenKind.Union,
             ["struct"] = TokenKind.Struct,
             ["enum"] = TokenKind.Enum,
             ["int"] = TokenKind.Int,

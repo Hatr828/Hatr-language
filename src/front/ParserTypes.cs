@@ -19,6 +19,21 @@ namespace Best_language.src.front
     }
 
     public abstract class Expression : AstNode;
+    public class SizeofExpression(Expression right) : Expression
+    {
+        public Expression Right { get; } = right;
+    }
+    public class SizeofTypeExpression(TypeSymbol type) : Expression
+    {
+        public TypeSymbol Type { get; } = type;
+    }
+    public class CastExpression(Expression right, TypeSymbol conversionType) : Expression
+    {
+        public Expression Right { get; } = right;
+        public TypeSymbol ConversionType { get; } = conversionType;
+        public override string PrintName => $"{GetType().Name} ({ConversionType})";
+        public override IEnumerable<AstNode> Children => [Right];
+    }
     public class NumberExpression(ulong value, TypeSymbol type) : Expression
     {
         public ulong Value { get; } = value;
@@ -84,6 +99,14 @@ namespace Best_language.src.front
     public class StructDeclaration(StructTypeSymbol type, List<string> names) : Statement
     {
         public StructTypeSymbol Type { get; } = type;
+        public List<string> Names { get; } = names;
+        public List<VariableDeclaration>? Variables { get; set; }
+        public override string PrintName => $"{GetType().Name} ({Type})";
+        public override IEnumerable<AstNode> Children => Variables ?? [];
+    }
+    public class UnionDeclaration(UnionTypeSymbol type, List<string> names) : Statement
+    {
+        public UnionTypeSymbol Type { get; } = type;
         public List<string> Names { get; } = names;
         public List<VariableDeclaration>? Variables { get; set; }
         public override string PrintName => $"{GetType().Name} ({Type})";
@@ -202,6 +225,12 @@ namespace Best_language.src.front
     public class ElseDeclaration : Statement
     {
         public List<AstNode> CodeBlock { get; } = [];
+
+        public override IEnumerable<AstNode> Children => CodeBlock;
+    }
+    public class CodeBlockStatement(List<AstNode> codeBlock) : Statement
+    {
+        public List<AstNode> CodeBlock { get; } = codeBlock;
 
         public override IEnumerable<AstNode> Children => CodeBlock;
     }

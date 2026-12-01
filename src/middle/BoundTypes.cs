@@ -148,6 +148,12 @@ namespace Best_language.src.middle
         public BoundExpression? Expression { get; } = expression;
         public override IEnumerable<BoundNode> Children => Expression is { } ? [Expression] : [];
     }
+    public class BoundCodeBlockStatement(List<BoundStatement> codeBlock) : BoundStatement
+    {
+        public List<BoundStatement> CodeBlock { get; } = codeBlock;
+
+        public override IEnumerable<BoundNode> Children => CodeBlock;
+    }
     public class BoundBreakStatement : BoundStatement;
     public class BoundContinueStatement : BoundStatement;
 
@@ -260,6 +266,7 @@ namespace Best_language.src.middle
         private readonly List<Dictionary<string, EnumTypeSymbol>> _userEnums = [];
         private readonly Dictionary<string, FunctionTypeSymbol> _userFunctions = [];
         private readonly List<Dictionary<string, (StructTypeSymbol, List<string>)>> _userStructs = [];
+        private readonly List<Dictionary<string, (UnionTypeSymbol, List<string>)>> _userUnions = [];
 
         public bool TryAddVariable(VariableSymbol variable)
         {
@@ -276,6 +283,14 @@ namespace Best_language.src.middle
         public bool TryAddStruct(StructTypeSymbol type, List<string> names)
         {
             return _userStructs[^1].TryAdd(type.Name, (type, names));
+        }
+        public bool TryAddUnion(UnionTypeSymbol type, List<string> names)
+        {
+            return _userUnions[^1].TryAdd(type.Name, (type, names));
+        }
+        public void UpdateUnion(UnionTypeSymbol type, List<string> names)
+        {
+            _userUnions[^1][type.Name] = (type, names);
         }
         public void UpdateStruct(StructTypeSymbol type, List<string> names)
         {
@@ -334,6 +349,18 @@ namespace Best_language.src.middle
             val = (null!, null!);
             return false;
         }
+        public bool TryGetUnion(string name, out (UnionTypeSymbol, List<string>) val)
+        {
+            for (int i = 1; i <= _userUnions.Count; i++)
+            {
+                if (_userUnions[^i].TryGetValue(name, out val!))
+                {
+                    return true;
+                }
+            }
+            val = (null!, null!);
+            return false;
+        }
         public bool TryGetFunction(string name, out FunctionTypeSymbol type) =>  _userFunctions.TryGetValue(name, out type!);
 
         public int GetAmountOfScopes() => _userVariables.Count;
@@ -344,6 +371,7 @@ namespace Best_language.src.middle
             _enums.Add([]);
             _userEnums.Add([]);
             _userStructs.Add([]);
+            _userUnions.Add([]);
         }
         public void RemoveScope()
         {
@@ -351,8 +379,10 @@ namespace Best_language.src.middle
             _enums.RemoveAt(_enums.Count - 1);
             _userEnums.RemoveAt(_userEnums.Count - 1);
             _userStructs.RemoveAt(_userStructs.Count - 1);
+            _userUnions.RemoveAt(_userUnions.Count - 1);
         }
     }
+
     public static class BoundTreePrinter
     {
         public static void Print(BoundNode node, string indent = "", bool last = true)

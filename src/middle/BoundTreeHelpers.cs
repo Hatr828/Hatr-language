@@ -157,6 +157,8 @@ namespace Best_language.src.middle
             [(Operation.ReferenceOf, typeof(FloatTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(EnumTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(StructTypeSymbol))] = UnaryRule.ReferenceOf,
+            [(Operation.ReferenceOf, typeof(ArrayTypeSymbol))] = UnaryRule.ReferenceOf,
+            [(Operation.ReferenceOf, typeof(UnionTypeSymbol))] = UnaryRule.ReferenceOf,
 
             [(Operation.Dereference, typeof(PointerTypeSymbol))] = UnaryRule.Dereference,
         };
@@ -178,7 +180,6 @@ namespace Best_language.src.middle
             switch (rule)
             {
                 case BinaryRule.IntegerArithmetic:
-                case BinaryRule.ArithmeticComparison:
                 case BinaryRule.Arithmetic:
                     var type = GetCommonArithmeticType(left.Type, right.Type);
 
@@ -188,6 +189,7 @@ namespace Best_language.src.middle
                     return new BoundBinaryExpression(type, op, left, right);
                 
                 case BinaryRule.Logical:
+                case BinaryRule.ArithmeticComparison:
                     return new BoundBinaryExpression(_typeTable.Int32, op, BindConversion(left, _typeTable.Int32), BindConversion(right, _typeTable.Int32));
                 
                 case BinaryRule.Shift:
@@ -200,7 +202,16 @@ namespace Best_language.src.middle
                     return new BoundBinaryExpression(left.Type, op, left, right);
 
                 case BinaryRule.PointerComparison:
-                    return new BoundBinaryExpression(_typeTable.Int64, op, left, right);
+                    if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
+                    {
+                        return new BoundBinaryExpression(_typeTable.Int32, op, left, right);
+                    }
+
+                    if (left.Type is PointerTypeSymbol)
+                        return new BoundBinaryExpression(_typeTable.Int32, op, left, BindConversion(right, _typeTable.Int64));
+
+                    return new BoundBinaryExpression(_typeTable.Int32, op, BindConversion(left, _typeTable.Int64), right);
+
 
                 case BinaryRule.PointerArithmetic:
                     if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
@@ -266,24 +277,20 @@ namespace Best_language.src.middle
 
         private BoundExpression BindConversion(BoundExpression expression, TypeSymbol targetType)
         {
-            TypeSymbol type = expression.Type;
+            TypeSymbol type = expression is BoundMemberAccessExpression member ? member.Field.Type : expression.Type;
 
-            if (expression is BoundMemberAccessExpression tmp) type = tmp.Field.Type;
+            if (targetType is VoidTypeSymbol) return new BoundConversionExpression(expression, targetType);
+
+
+            if (type is ArrayTypeSymbol arr)
+            {
+                var pointerType = _typeTable.GetPointer(arr.Type);
+                expression = new BoundConversionExpression(expression, pointerType); 
+            }
 
             if (type == targetType) return expression;
 
-            if (type is ArrayTypeSymbol arr && targetType is PointerTypeSymbol)
-            {
-                var pointerType = _typeTable.GetPointer(arr.Type);
-                return BindConversion(new BoundConversionExpression(expression, pointerType), targetType); 
-            }
-
-            bool sourceNumeric = type is IntegerTypeSymbol or BoolTypeSymbol or FloatTypeSymbol;
-            bool targetNumeric = targetType is IntegerTypeSymbol or BoolTypeSymbol or FloatTypeSymbol;
-
-            if (sourceNumeric && targetNumeric) return new BoundConversionExpression(expression, targetType);
-
-            throw new ArgumentException($"Cannot convert {expression.Type.Name} to {targetType}");
+            return new BoundConversionExpression(expression, targetType);
         }
 
         private TypeSymbol GetCommonArithmeticType(TypeSymbol left, TypeSymbol right)
@@ -357,12 +364,25 @@ namespace Best_language.src.middle
             _ => false,
         };
 
-        private TypeSymbol ResolveEnumType(TypeSymbol type)
+        private TypeSymbol ResolveType(TypeSymbol type)
         {
             if (type is PointerTypeSymbol pointer)
-                return _typeTable.GetPointer(ResolveEnumType(pointer.ElementType));
+                return _typeTable.GetPointer(ResolveType(pointer.ElementType));
 
-            if (type is EnumTypeSymbol @enum)
+            else if (type is ArrayTypeSymbol arr)
+                return new ArrayTypeSymbol(arr.Name, arr.Size, ResolveType(arr.Type));
+
+            if (type is StructTypeSymbol @struct)
+            {
+                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType.Item1;
+                else throw new ArgumentException($"Unknown struct name: {@struct.Name}");
+            }
+            else if(type is UnionTypeSymbol union)
+            {
+                if (_scopes.TryGetUnion(union.Name, out var unionType)) return unionType.Item1;
+                else throw new ArgumentException($"Unknown union name: {union.Name}");
+            }
+            else if (type is EnumTypeSymbol @enum)
             {
                 if (_scopes.TryGetEnum(@enum.Name, out var enumType)) return enumType.EnumType;
                 else throw new ArgumentException($"Unknown enum name: {@enum.Name}");
@@ -378,21 +398,8 @@ namespace Best_language.src.middle
             BoundMemberAccessExpression t => CanAssign(t.Target),
             _ => false
         };
-        private TypeSymbol ResolveStructType(TypeSymbol type)
-        {
-            if (type is PointerTypeSymbol pointer)
-                return _typeTable.GetPointer(ResolveStructType(pointer.ElementType));
 
-            if (type is StructTypeSymbol @struct)
-            {
-                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType.Item1;
-                else throw new ArgumentException($"Unknown struct name: {@struct.Name}");
-            }
-
-            return type;
-        }
-
-        private bool TryGetOffsetAndType(string structName, string memberName, out int offset, out TypeSymbol type)
+        private bool TryGetOffsetAndTypeStruct(string structName, string memberName, out int offset, out TypeSymbol type)
         {
             if (!_scopes.TryGetStruct(structName, out var val))
             {
@@ -416,8 +423,29 @@ namespace Best_language.src.middle
             offset = val.Item1.Fields[i].Offset;
             return true;
         }
-        
-                private static int GetSizeForStruct(List<FieldType> fields, out int structAlignment)
+        private bool TryGetOffsetAndTypeUnion(string union, string memberName, out TypeSymbol type)
+        {
+            if (!_scopes.TryGetUnion(union, out var val))
+            {
+                type = null!;
+                return false;
+            }
+            int i = 0;
+            var names = val.Item2;
+
+            for (; i < names.Count; i++) if (names[i] == memberName) break;
+
+            if (i == names.Count)
+            {
+                type = null!;
+                return false;
+            }
+
+            type = val.Item1.Fields[i].Type;
+            return true;
+        }
+
+        private static int GetSizeForStruct(List<FieldType> fields, out int structAlignment)
         {
             int offset = 0;
             structAlignment = 1;
@@ -436,6 +464,25 @@ namespace Best_language.src.middle
             return (offset + structAlignment - 1) & ~(structAlignment - 1);
         }
 
+        private static int GetSizeForUnion(List<FieldType> fields, out int unionAlignment)
+        {
+            int size = 0;
+            unionAlignment = 1;
+
+            foreach (var field in fields)
+            {
+                int alignment = GetTypeAlignment(field.Type);
+
+                size = (size + alignment - 1) & ~(alignment - 1);
+                field.Offset = 0;
+
+                size = Math.Max(TypeTable.GetTypeSize(field.Type), size);
+                unionAlignment = Math.Max(unionAlignment, alignment);
+            }
+
+            return (size + unionAlignment - 1) & ~(unionAlignment - 1);
+        }
+
         public static int GetTypeAlignment(TypeSymbol type) => type switch
         {
             IntegerTypeSymbol integer => (int)integer.Size,
@@ -444,6 +491,7 @@ namespace Best_language.src.middle
             PointerTypeSymbol => 8,
             ArrayTypeSymbol arr => GetTypeAlignment(arr.Type),
             StructTypeSymbol st => st.Alignment,
+            UnionTypeSymbol union => union.Alignment,
 
             _ => throw new NotImplementedException()
         };

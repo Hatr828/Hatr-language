@@ -68,6 +68,11 @@ namespace Best_language.src.middle
                             PreProcessAst(forDeclaration.CodeBlock);
                             continue;
                         }
+                    case CodeBlockStatement block:
+                        {
+                            PreProcessAst(block.CodeBlock);
+                            continue;
+                        }
                     case WhileDeclaration whileDeclaration:
                         {
                             PreProcessAst(whileDeclaration.CodeBlock);
@@ -97,8 +102,7 @@ namespace Best_language.src.middle
                     }
                 case VariableDeclaration declaration:
                     {
-                        var type = ResolveEnumType(declaration.Type);
-                        type = ResolveStructType(declaration.Type);
+                        var type = ResolveType(declaration.Type);
 
                         var variable = new VariableSymbol(declaration.Name, type);
                         AddVariableToScope(variable);
@@ -133,11 +137,7 @@ namespace Best_language.src.middle
                         if (!_scopes.TryAddStruct(@struct.Type, @struct.Names))
                             throw new ArgumentException($"Struct with same name already exist {@struct.Type.Name}");
 
-                        foreach (var field in @struct.Type.Fields)
-                        {
-                            field.Type = ResolveEnumType(field.Type);
-                            field.Type = ResolveStructType(field.Type);
-                        }
+                        foreach (var item in @struct.Type.Fields) item.Type = ResolveType(item.Type);
 
                         StructTypeSymbol structType = new(@struct.Type.Name, GetSizeForStruct(@struct.Type.Fields, out var alignment), alignment, @struct.Type.Fields);
 
@@ -146,6 +146,23 @@ namespace Best_language.src.middle
                         BoundVariablesDeclaration variables = new();
 
                         foreach (var variable in @struct.Variables ?? []) variables.Variables.Add((BoundVariableDeclaration)BindStatement(variable));
+
+                        return variables;
+                    }
+                case UnionDeclaration union:
+                    {
+                        if (!_scopes.TryAddUnion(union.Type, union.Names))
+                            throw new ArgumentException($"Union with same name already exist {union.Type.Name}");
+
+                        foreach (var item in union.Type.Fields) item.Type = ResolveType(item.Type);
+
+                        UnionTypeSymbol unionType = new(union.Type.Name, GetSizeForUnion(union.Type.Fields, out var alignment), alignment, union.Type.Fields);
+
+                        _scopes.UpdateUnion(unionType, union.Names);
+
+                        BoundVariablesDeclaration variables = new();
+
+                        foreach (var variable in union.Variables ?? []) variables.Variables.Add((BoundVariableDeclaration)BindStatement(variable));
 
                         return variables;
                     }
@@ -238,6 +255,16 @@ namespace Best_language.src.middle
                         _scopes.RemoveScope();
                         return res;
                     }
+                case CodeBlockStatement code:
+                    {
+                        List<BoundStatement> codeBlock = [];
+
+                        _scopes.AddScope();
+                        foreach (var statement in code.CodeBlock) codeBlock.Add(BindStatement(statement));
+                        _scopes.RemoveScope();
+
+                        return new BoundCodeBlockStatement(codeBlock);
+                    }
                 case GotoDeclaration @goto:
                     {
                         if (_gotoLabels.TryGetValue(@goto.Name, out int id))
@@ -287,17 +314,44 @@ namespace Best_language.src.middle
                     return new BoundNumberExpression(number.Type, number.Value);
                 case DoubleExpression @double:
                     return new BoundDoubleExpression(@double.Type, @double.Value);
+                case SizeofExpression @sizeof:
+                    {
+                        var right = BindExpression(@sizeof.Right);
+                        return new BoundNumberExpression(_typeTable.Int32, (ulong)TypeTable.GetTypeSize(right.Type));
+                    }
+                case SizeofTypeExpression @sizeof:
+                    {
+                        var type = ResolveType(@sizeof.Type);
+                        return new BoundNumberExpression(_typeTable.Int32, (ulong)TypeTable.GetTypeSize(type));
+                    }
+                case CastExpression cast:
+                    {
+                        var type = ResolveType(cast.ConversionType);
+
+                        if (type is VoidTypeSymbol) return BindExpression(cast.Right);
+
+                        return BindConversion(BindExpression(cast.Right), type);
+                    }
                 case MemberAccessExpression member:
                     {
                         if (constantOnly) throw new ArgumentException("Expected constants only");
 
                         var target = BindExpression(member.Target);
 
-                        if (target.Type is not StructTypeSymbol structType) throw new ArgumentException("Expected struct");
+                        if (target.Type is StructTypeSymbol structType)
+                        {
 
-                        if (!TryGetOffsetAndType(structType.Name, member.Name, out var offset, out var type)) throw new ArgumentException("Unknown member or struct");
+                            if (!TryGetOffsetAndTypeStruct(structType.Name, member.Name, out var offset, out var type)) throw new ArgumentException("Unknown member or struct");
 
-                        return new BoundMemberAccessExpression(target, new(member.Name, type, offset));
+                            return new BoundMemberAccessExpression(target, new(member.Name, type, offset));
+                        }
+                        else if (target.Type is UnionTypeSymbol unionType)
+                        {
+                            if (!TryGetOffsetAndTypeUnion(unionType.Name, member.Name, out var type)) throw new ArgumentException("Unknown member or union");
+
+                            return new BoundMemberAccessExpression(target, new(member.Name, type, 0));
+                        }
+                        throw new ArgumentException("Expected struct or union");
                     }
                 case ArrayAccessExpression member:
                     {
@@ -373,7 +427,7 @@ namespace Best_language.src.middle
                             ArrayTypeSymbol arrT => arrT.Size,
                             PointerTypeSymbol pointer => arr.Right.Count,
                             StructTypeSymbol st => st.Size,
-                            _ => throw new ArgumentException("Expected struct or array type.")
+                            _ => throw new ArgumentException("Expected @union or array type.")
                         };
 
                         for (int i = count - 1; i > -1; i--)
@@ -383,7 +437,7 @@ namespace Best_language.src.middle
                                 ArrayTypeSymbol arrT => arrT.Type,
                                 PointerTypeSymbol pointer => pointer.ElementType,
                                 StructTypeSymbol st => st.Fields[i],
-                                _ => throw new ArgumentException("Expected struct or array type.")
+                                _ => throw new ArgumentException("Expected @union or array type.")
                             };
                             if (arr.Right.Count > i)
                                 expressions.Add(BindConversion(BindExpression(arr.Right[i]), type));

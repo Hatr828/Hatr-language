@@ -22,22 +22,55 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-int
-main()
+union Value {
+    int i;
+    double d;
+    unsigned char bytes[9];
+};
+
+struct Box {
+    char before;
+    union Value value;
+    char after;
+};
+
+int main(void)
 {
-        int x[2];
-        int *p;
+    union Value u;
+    union Value *p;
+    struct Box box;
 
-        x[1] = 7;
-        p = &x[0];
-        p = p + 1;
+    if (sizeof(union Value) != 16) return 11;
+    if ((void *)&u.i != (void *)&u) return 12;
+    if ((void *)&u.d != (void *)&u) return 13;
+    if ((void *)&u.bytes[0] != (void *)&u) return 14;
 
-        if(*p != 7)
-                return 12;
-        if(&x[1] - &x[0] != 1)
-                return 1;
+    u.i = 42;
+    if (u.i != 42) return 21;
 
-        return 0;
+    p = &u;
+    p->d = 2.5;
+    if (u.d != 2.5) return 22;
+
+    p->bytes[0] = 7;
+    p->bytes[8] = 99;
+    if (u.bytes[0] != 7) return 23;
+    if (u.bytes[8] != 99) return 24;
+
+    if ((unsigned char *)&box.value != (unsigned char *)&box + 8)
+        return 31;
+    if ((unsigned char *)&box.after != (unsigned char *)&box + 24)
+        return 32;
+    if (sizeof(struct Box) != 32) return 33;
+
+    box.before = 1;
+    box.after = 2;
+    box.value.d = 3.5;
+
+    if (box.value.d != 3.5) return 34;
+    if (box.before != 1 || box.after != 2) return 35;
+
+    return 0;
 }
                 ";
 #endif

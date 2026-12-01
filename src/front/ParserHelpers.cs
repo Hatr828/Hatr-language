@@ -265,6 +265,7 @@ namespace Best_language.src.front
             [[TokenKind.Void]] = typeTable.Void,
             [[TokenKind.Enum]] = typeTable.Enum,
             [[TokenKind.Struct]] = typeTable.Struct,
+            [[TokenKind.Union]] = typeTable.Union,
 
             [[TokenKind.Char]] = typeTable.Char,
             [[TokenKind.Signed, TokenKind.Char]] = typeTable.Int8,
@@ -307,17 +308,119 @@ namespace Best_language.src.front
             [[TokenKind.Double, TokenKind.Long]] = typeTable.Double,
 
         };
-        private TypeSymbol ParseType()
+        private (TypeSymbol, bool) ParseType()
         {
             List<TokenKind> tmp = [];
+
+            bool isConst = Consume(TokenKind.Const);
+
             while (_tokens[_idx].kind is >= TokenKind.Int and <= TokenKind.UnSigned)
             {
                 tmp.Add(_tokens[_idx++].kind); 
             }
+            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst);
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
                 throw new InvalidOperationException($"Unknown field: {string.Join(" ", tmp)}");
-            return res;
+
+            return (res, isConst);
+        }
+
+        private (TypeSymbol?, bool) GetTypeSymbol()
+        {
+            TypeSymbol res;
+            bool isUserType = false;
+
+            bool isConst = Consume(TokenKind.Const);
+            int outsidePointers = 0;
+
+            if (CheckKind(TokenKind.Indent) && _scopes.TryGetVariable(_tokens[_idx].val!, out var kind) && kind is NameKind.TypeDef)
+            {
+                _scopes.TryGetTypedef(_tokens[_idx++].val!, out res);
+            }
+            else
+            {
+                List<TokenKind> tmp = [];
+                while (_tokens[_idx].kind is >= TokenKind.Int and <= TokenKind.UnSigned)
+                {
+                    tmp.Add(_tokens[_idx++].kind);
+                }
+
+                if (isConst && tmp.Count == 0) res = typeTable.Int32;
+                else if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out res!))
+                    return (null, isUserType);
+            }
+
+            if (CheckKind(TokenKind.Indent) && res == typeTable.Enum)
+            {
+                res = new EnumTypeSymbol(_tokens[_idx++].val!, null!);
+                isUserType = true;
+            }
+            else if (CheckKind(TokenKind.Indent) && res == typeTable.Struct)
+            {
+                res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
+                isUserType = true;
+            }
+            else if (CheckKind(TokenKind.Indent) && res == typeTable.Union)
+            {
+                res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
+                isUserType = true;
+            }
+
+            while (Consume(TokenKind.Multiply))
+            {
+                Consume(TokenKind.Const);
+                res = typeTable.GetPointer(res);
+            }
+
+            List<int> sizes1 = [];
+
+            if (Consume(TokenKind.RightParen))
+            {
+                while (Consume(TokenKind.Multiply))
+                {
+                    Consume(TokenKind.Const);
+                    outsidePointers++;
+                }
+                while (Consume(TokenKind.RightBracket))
+                {
+                    NumberExpression num = (NumberExpression)GetExpression();
+                    Requires(TokenKind.LeftBracket);
+
+                    sizes1.Add((int)num.Value);
+                }
+                Requires(TokenKind.LeftParen);
+            }
+
+            List<int> sizes = [];
+
+            while (Consume(TokenKind.RightBracket))
+            {
+                NumberExpression num = (NumberExpression)GetExpression();
+                Requires(TokenKind.LeftBracket);
+
+                sizes.Add((int)num.Value);
+            }
+
+            for (int i = sizes.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(_idx.ToString(), sizes[i], res);
+
+            while (outsidePointers != 0)
+            {
+                outsidePointers--;
+                res = typeTable.GetPointer(res);
+            }
+
+            for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(_idx.ToString(), sizes1[i], res);
+
+            return (res, isUserType);
+        }
+
+        private (int, TypeSymbol) GetTypeSize()
+        {
+            var (tmp, isUserType) = GetTypeSymbol();
+            if (tmp is null) return (-1, null!);
+            if (isUserType) return (-1, tmp);
+            else return (TypeTable.GetTypeSize(tmp), null!); 
         }
 
         private class TokenKindSpanComparer : IEqualityComparer<TokenKind[]>, IAlternateEqualityComparer<ReadOnlySpan<TokenKind>, TokenKind[]>

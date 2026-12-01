@@ -89,6 +89,11 @@ namespace Best_language.src.middle
                         _variables.Add(variable.Variable, res);
                         return;
                     }
+                case BoundCodeBlockStatement block:
+                    {
+                        foreach (var t in block.CodeBlock) LowerNode(t);
+                        return;
+                    }
                 case BoundWhileDeclaration @while:
                     LowerWhile(@while);
                     return;
@@ -326,10 +331,17 @@ namespace Best_language.src.middle
                         Emit(new IrLoad(res, address, offset));
                         return res;
                     }
-                case BoundUnaryExpression { Op: Operation.ReferenceOf, Right: BoundArrayAccessExpression el}:
+                case BoundUnaryExpression { Op: Operation.ReferenceOf} unary:
                     {
-                        var (address, _) = LowerAddress(el);
-                        return address;
+                        var (address, offset) = LowerAddress(unary.Right);
+
+                        if (offset == 0 && unary.Type == address.Type) return address;
+
+                        var res = NewIrValue(unary.Type);
+                        var tmp = EmitConstant((ulong)offset, _typeTable.Int64);
+
+                        Emit(new IrIndexedAddress(res, address, tmp, 1));
+                        return res;
                     }
                 case BoundUnaryExpression unary:
                     {

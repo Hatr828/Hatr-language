@@ -479,7 +479,7 @@ namespace Best_language.src.back.Generators
         {
             if (_locals.TryGetValue(value, out (int slot, X64Size size) val))
                 if (register >= X64Register.xmm0 && register <= X64Register.xmm15)
-                    Emit(new(X64Opcode.movsd,
+                    Emit(new(val.size == X64Size.dword ? X64Opcode.movss : X64Opcode.movsd,
                        X64Operand.Reg(register),
                        X64Operand.Mem(X64Register.rbp, -val.slot, val.size)));
                 else
@@ -542,8 +542,10 @@ namespace Best_language.src.back.Generators
             IntegerTypeSymbol type => (int)type.Size,
             FloatTypeSymbol type => (int)type.Size,
             PointerTypeSymbol => 8,
+            EnumTypeSymbol => 4,
             StructTypeSymbol st => st.Size,
             ArrayTypeSymbol type => checked((int)type.Size * GetTypeSize(type.Type)),
+            UnionTypeSymbol union => union.Size,
             _ => throw new ArgumentException("")
         };
 
@@ -553,6 +555,7 @@ namespace Best_language.src.back.Generators
             IntegerTypeSymbol tmp => (X64Size)tmp.Size,
             FloatTypeSymbol tmp => (X64Size)tmp.Size,
             PointerTypeSymbol => (X64Size)8,
+            EnumTypeSymbol => (X64Size)4,
             _ => throw new ArgumentException("")
         };
         private static X64Size GetX64Size(int slot) => slot switch
