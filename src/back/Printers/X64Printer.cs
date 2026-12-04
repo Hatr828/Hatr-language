@@ -5,7 +5,7 @@ namespace Best_language.src.back.Printers
 {
     public static class X64Printer
     {
-        public static string GenerateAsm(List<X64Instruction> instructions, List<byte> globalData, Dictionary<string, int> dataOffset)
+        public static string GenerateAsm(List<X64Instruction> instructions, Fixups fixups)
         {
             StringBuilder sb = new();
 
@@ -13,7 +13,8 @@ namespace Best_language.src.back.Printers
             sb.AppendLine("extern ExitProcess");
             sb.AppendLine("extern GetStdHandle");
 
-            AppendDataSection(sb, globalData, dataOffset);
+            AppendDataSection(sb, fixups);
+
             sb.AppendLine("section .text");
 
             foreach (var instruction in instructions)
@@ -92,23 +93,54 @@ namespace Best_language.src.back.Printers
             sb.AppendLine();
         }
 
-        private static void AppendDataSection(StringBuilder sb, List<byte> globalData, Dictionary<string, int> dataOffset)
+        private static void AppendDataSection(StringBuilder sb, Fixups fixups)
         {
-            if (globalData.Count == 0 || dataOffset.Count == 0) return;
+            var data = fixups.globalData;
+
+            if (data.Count == 0 || fixups.dataOffsets.Count == 0) return;
+
+            var slots = fixups.dataAddressFixups.Select(fixup =>
+            {
+                int offset = fixups.dataOffsets[fixup.source.Name];
+                int pos = offset + fixup.slotOffset;
+                return (pos, fixup.targetSymbol, fixup.offset);
+            }).OrderBy(x => x.pos).ToArray();
 
             sb.AppendLine("section .data");
 
             int pos = 0;
+            int nextSlot = 0;
 
-            foreach (var (name, offset) in dataOffset.OrderBy(x => x.Value))
+            foreach (var (name, offset) in fixups.dataOffsets.OrderBy(x => x.Value))
             {
-                AppendDataBytes(sb, globalData, pos, offset);
+                AppendUntil(offset);
                 sb.Append(name).AppendLine(":");
-                pos = offset;
             }
 
-            AppendDataBytes(sb, globalData, pos, globalData.Count);
+            AppendUntil(data.Count);
             sb.AppendLine();
+
+            void AppendUntil(int end)
+            {
+                while (nextSlot < slots.Length && slots[nextSlot].pos < end)
+                {
+                    var (position, target, offset) = slots[nextSlot++];
+
+                    AppendDataBytes(sb, data, pos, position);
+
+                    sb.Append("    dq ").Append(target);
+
+                    if (offset > 0) sb.Append(" + ").Append(offset);
+                    else if (offset < 0) sb.Append(" - ").Append(-offset);
+
+                    sb.AppendLine();
+
+                    pos = position + sizeof(ulong);
+                }
+
+                AppendDataBytes(sb, data, pos, end);
+                pos = end;
+            }
         }
 
         private static void AppendDataBytes(StringBuilder sb, List<byte> data, int start, int end)

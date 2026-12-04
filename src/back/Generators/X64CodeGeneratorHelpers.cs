@@ -516,6 +516,17 @@ namespace Best_language.src.back.Generators
                 throw new InvalidOperationException($"Unknown IR value: {value}");
         }
 
+        private void ResolveGlobalVariable(IrGlobal global)
+        {
+            int offset = AlignUp(_fixups.globalData.Count, GetTypeAlignment(global.Type));
+
+            while (_fixups.globalData.Count < offset) _fixups.globalData.Add(0);
+
+            _fixups.dataOffsets.Add(global.Name, offset);
+
+            _fixups.globalData.AddRange(global.Data);
+        }
+
         private (int, X64Size) GetOrCreateSlot(IrValue value)
         {
             if (_locals.TryGetValue(value, out (int, X64Size) val))
@@ -583,6 +594,7 @@ namespace Best_language.src.back.Generators
             IntegerTypeSymbol or FloatTypeSymbol or BoolTypeSymbol or PointerTypeSymbol => GetTypeSize(type),
             ArrayTypeSymbol arr => GetTypeAlignment(arr.Type),
             StructTypeSymbol st => st.Alignment,
+            UnionTypeSymbol union => union.Alignment,
             _ => throw new NotImplementedException(""),
         };
         private static X64Register GetRegisterSame(int size) => size switch

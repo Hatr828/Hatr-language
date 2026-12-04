@@ -64,32 +64,33 @@ namespace Best_language.src.front
     public class UnionTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
-        public int Size { get; } = size;
-        public int Alignment { get; } = alignment;
+        public int Size { get; set; } = size;
+        public int Alignment { get; set; } = alignment;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
     public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
-        public int Size { get; } = size;
-        public int Alignment { get; } = alignment;
+        public int Size { get; set; } = size;
+        public int Alignment { get; set; } = alignment;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class FieldType(TypeSymbol type) : TypeSymbol("field", false)
+    public class FieldType(TypeSymbol type, string name) : TypeSymbol("field", false)
     {
         public TypeSymbol Type { get; set; } = type;
+        public new string Name { get; set; } = name;
         public int Offset { get; set; }
 
         public override string ToString() => $"{GetType().Name} offset: {Offset} ({Type})";
     }
-    public class ArrayTypeSymbol(string name, int size, TypeSymbol type) : TypeSymbol(name, type.isConst)
+    public class ArrayTypeSymbol(int size, TypeSymbol type) : TypeSymbol("array", type.isConst)
     {
         public TypeSymbol Type { get; } = type;
         public int Size { get; } = size;
 
-        public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
+        public override string ToString() => $"{GetType().Name} ({Type})";
     }
     public class FunctionTypeSymbol(TypeSymbol returnType, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
     {
@@ -147,8 +148,8 @@ namespace Best_language.src.front
             EnumTypeSymbol @enum => GetTypeSize(@enum.EnumType),
             PointerTypeSymbol => 8,
             ArrayTypeSymbol arr => GetTypeSize(arr.Type) * arr.Size,
-            StructTypeSymbol st => st.Size,
-            UnionTypeSymbol union => union.Size,
+            StructTypeSymbol st => st.Size != -1 ? st.Size : throw new ArgumentException(""),
+            UnionTypeSymbol union => union.Size != -1 ? union.Size : throw new ArgumentException(""),
 
             _ => throw new NotImplementedException()
         };

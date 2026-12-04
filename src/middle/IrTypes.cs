@@ -15,11 +15,11 @@ namespace Best_language.src.middle
         public string Name { get; } = name;
         public override string ToString() => $"{GetType().Name}: {Name}";
     }
-    public class IrGlobal(string name, TypeSymbol type, byte[]? data = null) : IrInstruction
+    public class IrGlobal(string name, TypeSymbol type, byte[] data) : IrInstruction
     {
         public string Name { get; } = name;
         public TypeSymbol Type { get; } = type;
-        public byte[]? Data { get; } = data;
+        public byte[] Data { get; } = data;
         public override string ToString() => $"{GetType().Name}: {Name} ({Type})";
     }
     public class IrGlobalAddress(IrValue address, string name) : IrInstruction

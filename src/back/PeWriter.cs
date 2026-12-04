@@ -9,7 +9,6 @@ namespace Best_language.src.back
     {
         private const int fileAlignment = 512;
         private const int sectionAlignment = 1024 * 4;
-        private const int headerSize = 512;
         private const int codeRva = 1024 * 4;
         private const ulong imageBase = 5UL * 1024 * 1024 * 1024;// 5GB
         private const int coff = 68;
@@ -17,30 +16,43 @@ namespace Best_language.src.back
         public const int optionalHeaderSize = 0xF0; // 240
         private const int section = optional + optionalHeaderSize;
 
-        public static byte[] Build(byte[] code, IReadOnlyList<PeImport> importFixups, IReadOnlyList<X64Label> dataFixups, List<byte> globalData, IReadOnlyDictionary<string, int> dataOffsets)
+        private static Fixups _fixups = new();
+
+        public static byte[] Build(byte[] code, Fixups fixups)
         {
+            _fixups = fixups;
+
             int rawSize = Align(code.Length, fileAlignment);
             int importRva = Align(checked(codeRva + rawSize), sectionAlignment);
 
-            byte[] imports = BuildImports(importFixups, importRva,
+            byte[] imports = BuildImports(_fixups.importFixups, importRva,
                 out var addresses, out int directorySize, out int iatOffset, out int iatSize);
 
             bool hasImports = imports.Length != 0;
-            bool hasData = dataFixups.Count != 0;
+            bool hasData = _fixups.dataFixups.Count != 0;
+            bool hasReloc = _fixups.dataAddressFixups.Count != 0;
 
             ushort numberSections = 1;
 
-            if (hasData) numberSections++; if(hasImports) numberSections++;
+            if (hasData) numberSections++; if(hasImports) numberSections++; if (hasReloc) numberSections++;
+
+            int headerSize = Align(section + numberSections * 40, fileAlignment);
 
             int importRawSize = Align(imports.Length, fileAlignment);
             int importFileOffset = checked(headerSize + rawSize);
 
             int dataRva = Align(checked(importRva + importRawSize), sectionAlignment);
             int dataFileOffset = checked(importFileOffset + importRawSize);
-            int dataRawSize = Align(globalData.Count, fileAlignment);
+            int dataRawSize = Align(_fixups.globalData.Count, fileAlignment);
 
-            int imageSize = Align(checked(dataRawSize + dataRva), sectionAlignment);
-            byte[] file = new byte[checked(dataFileOffset + dataRawSize)];
+            var relocData = hasReloc ? PatchDataAddresses(dataRva) : [];
+
+            int relocRva = Align(dataRva + dataRawSize, sectionAlignment);
+            int relocFileOffset = dataFileOffset + dataRawSize;
+            int relocRawSize = hasReloc ? Align(relocData.Count, fileAlignment) : 0;
+
+            int imageSize = Align(checked(relocRva + relocRawSize), sectionAlignment);
+            byte[] file = new byte[checked(relocFileOffset + relocRawSize)];
 
             //DOS header
             Write16(0, 0x5A4D, file);
@@ -70,7 +82,7 @@ namespace Best_language.src.back
             Write16(optional + 48, 6, file); // MajorSubsystemVersion
 
             Write32(optional + 56, (uint)imageSize, file); // SizeOfImage
-            Write32(optional + 60, headerSize, file); // SizeOfHeaders
+            Write32(optional + 60, (uint)headerSize, file); // SizeOfHeaders
 
             Write16(optional + 68, 3, file); // Subsystem
             Write16(optional + 70, 0x100, file); // DllCharacteristics
@@ -105,14 +117,26 @@ namespace Best_language.src.back
 
             if (hasData)
             {
-                WriteSection(file, nextSection, ".data", dataFixups.Count, dataRva, dataRawSize, dataFileOffset, 0xC0000040);
-                globalData.CopyTo(file, dataFileOffset); 
+                WriteSection(file, nextSection, ".data", _fixups.dataFixups.Count, dataRva, dataRawSize, dataFileOffset, 0xC0000040);
+                _fixups.globalData.CopyTo(file, dataFileOffset);
+                nextSection += 40;
+
+            }
+
+            if (hasReloc)
+            {
+                WriteSection(file, nextSection, ".reloc", relocData.Count, relocRva, relocRawSize, relocFileOffset, 0x42000040);
+                relocData.CopyTo(file, relocFileOffset);
+                nextSection += 40;
+
+                Write32(optional + 152, (uint)relocRva, file);
+                Write32(optional + 156, (uint)relocData.Count(), file);
             }
 
             code.CopyTo(file, headerSize);
             imports.CopyTo(file, importFileOffset);
 
-            foreach (PeImport fixup in importFixups)
+            foreach (PeImport fixup in _fixups.importFixups)
             {
                 uint targetRva = addresses[fixup];
                 long nextInstructionRva = (long)codeRva + fixup.Offset + 4;
@@ -121,9 +145,9 @@ namespace Best_language.src.back
                 BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(headerSize + fixup.Offset, 4), displacement);
             }
 
-            foreach (X64Label fixup in dataFixups)
+            foreach (X64Label fixup in _fixups.dataFixups)
             {
-                long targetRva = (long)dataRva + dataOffsets[fixup.Name];
+                long targetRva = (long)dataRva + _fixups.dataOffsets[fixup.Name];
                 long nextInstructionRva = (long)codeRva + fixup.NextInstruction;
                 int displacement = checked((int)(targetRva - nextInstructionRva));
 
@@ -133,7 +157,63 @@ namespace Best_language.src.back
             return file;
         }
 
-        public static byte[] BuildImports(IReadOnlyList<PeImport> fixups, int importRva,
+        private static List<byte> PatchDataAddresses(int dataRva)
+        {
+            var slotRvas = new SortedSet<int>();
+
+            foreach (var (source, slotOffset, target, offset) in _fixups.dataAddressFixups)
+            {
+                int idx = slotOffset + _fixups.dataOffsets[source.Name];
+                int slotRva = dataRva + idx;
+                int targetRva = dataRva + _fixups.dataOffsets[target];
+
+                if (!slotRvas.Add(slotRva)) throw new ArgumentException("");
+
+                ulong pointerVal = imageBase + (ulong)targetRva + (ulong)offset;
+
+                BinaryPrimitives.WriteUInt64LittleEndian(CollectionsMarshal.AsSpan(_fixups.globalData).Slice((int)idx, sizeof(ulong)), pointerVal);
+            }
+
+            return BuildRelocSection(slotRvas);
+        }
+
+        private static List<byte> BuildRelocSection(SortedSet<int> slotRvas)
+        {
+            const int dir64 = 10;
+            const uint pageMask = 4 * 1024 - 1;
+
+            List<byte> bytes = [];
+
+            foreach (var page in slotRvas.GroupBy(x => x & ~pageMask))
+            {
+                int count = page.Count();
+                bool needsPadding = (count & 1) != 0;
+                uint blockSize = (uint)(8 + (count + (needsPadding ? 1 : 0)) * 2);
+
+                AppendLittleEndian(bytes, (uint)page.Key, 4);
+                AppendLittleEndian(bytes, blockSize, 4);
+
+                foreach (uint slotRva in page)
+                {
+                    uint entry = (dir64 << 12) | (slotRva & pageMask);
+                    AppendLittleEndian(bytes, entry, 2);
+                }
+
+                if (needsPadding) AppendLittleEndian(bytes, 0, 2);
+            }
+
+            return bytes; 
+        }
+
+        private static void AppendLittleEndian(List<byte> bytes, uint val, int size)
+        {
+            Span<byte> buffer = stackalloc byte[4];
+
+            BinaryPrimitives.WriteUInt32LittleEndian(buffer, val);
+            bytes.AddRange(buffer[..size]);
+        }
+
+        private static byte[] BuildImports(IReadOnlyList<PeImport> fixups, int importRva,
             out Dictionary<PeImport, uint> addresses,
             out int directorySize, out int iatOffset, out int iatSize)
         {

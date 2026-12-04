@@ -28,11 +28,11 @@ namespace Best_language.src.front
     public enum TokenKind : byte
     {
         Typedef, Sizeof,
-        Arrow,
+        Arrow, Static, Question,
 
         // Do not move
         Int,
-        Const,
+        Const, Volatile, 
         Enum, Struct, Union,
         Void,
         Long, Char, Short, Bool, Float,  Double,
@@ -87,7 +87,9 @@ namespace Best_language.src.front
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,
 
+            ["static"] = TokenKind.Static,
             ["const"] = TokenKind.Const,
+            ["volatile"] = TokenKind.Volatile,
 
             ["union"] = TokenKind.Union,
             ["struct"] = TokenKind.Struct,
@@ -159,6 +161,7 @@ namespace Best_language.src.front
 
             ['='] = TokenKind.Equals,
             [';'] = TokenKind.SemiColon,
+            ['?'] = TokenKind.Question,
             ['>'] = TokenKind.GreaterThan,
             ['<'] = TokenKind.LessThan,
             ['!'] = TokenKind.Not,

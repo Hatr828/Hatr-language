@@ -72,6 +72,13 @@ namespace Best_language.src.front
         public TypeSymbol Type { get; } = type;
         public override string PrintName => $"{GetType().Name}: {Value}";
     }
+    public class TernaryExpression(Expression expression, Expression left, Expression right) : Expression
+    {
+        public Expression Expression { get; } = expression;
+        public Expression Left { get; } = left;
+        public Expression Right { get; } = right;
+        public override IEnumerable<AstNode> Children => [Expression, Left, Right];
+    }
     public class BinaryExpression(Expression left, Operation op, Expression right) : Expression
     {
         public Expression Left { get; } = left;
@@ -96,25 +103,23 @@ namespace Best_language.src.front
         public override string PrintName => $"{GetType().Name} ({Type})";
         public override IEnumerable<AstNode> Children => Variables;
     }
-    public class StructDeclaration(StructTypeSymbol type, List<string> names) : Statement
+    public class StructDeclaration(StructTypeSymbol type, List<VariableDeclaration> variables) : Statement
     {
         public StructTypeSymbol Type { get; } = type;
-        public List<string> Names { get; } = names;
-        public List<VariableDeclaration>? Variables { get; set; }
+        public List<VariableDeclaration>? Variables { get; set; } = variables;
         public override string PrintName => $"{GetType().Name} ({Type})";
         public override IEnumerable<AstNode> Children => Variables ?? [];
     }
-    public class UnionDeclaration(UnionTypeSymbol type, List<string> names) : Statement
+    public class UnionDeclaration(UnionTypeSymbol type, List<VariableDeclaration> variables) : Statement
     {
         public UnionTypeSymbol Type { get; } = type;
-        public List<string> Names { get; } = names;
-        public List<VariableDeclaration>? Variables { get; set; }
+        public List<VariableDeclaration>? Variables { get; set; } = variables;
         public override string PrintName => $"{GetType().Name} ({Type})";
         public override IEnumerable<AstNode> Children => Variables ?? [];
     }
-    public class VariableDeclarations : Statement
+    public class VariableDeclarations(List<VariableDeclaration>? variables = null) : Statement
     {
-        public List<VariableDeclaration> Variables { get; set; } = [];
+        public List<VariableDeclaration> Variables { get; set; } = variables ?? [];
         public override string PrintName => $"{GetType().Name}";
         public override IEnumerable<AstNode> Children => Variables;
     }
@@ -185,22 +190,23 @@ namespace Best_language.src.front
         }
 
     }
-    public class SwitchDeclaration(Expression expression, List<CaseDeclaration> cases) : Statement
+    public class SwitchDeclaration(Expression expression, List<AstNode> block) : Statement
     {
         public Expression Expression { get; } = expression;
-        public List<CaseDeclaration> Cases { get; } = cases;
-        public override IEnumerable<AstNode> Children => Cases.Concat<AstNode>([Expression]);
+        public List<AstNode> CodeBlock { get; } = block;
+        public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>([Expression]);
     }
     public class CaseDeclaration(Expression? expression, List<AstNode> codeBlock, bool isDefault = false) : Statement
     {
         public bool IsDefault { get; set; } = isDefault;
         public Expression? Expression { get; } = expression;
-        public List<AstNode> Statements { get; } = codeBlock;
-        public override IEnumerable<AstNode> Children => Statements.Concat<AstNode>(Expression is { } t ? [t] : []);
+        public List<AstNode> CodeBlock { get; } = codeBlock;
+        public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Expression is { } t ? [t] : []);
     }
-    public class FuncDeclaration(FunctionTypeSymbol type, string name, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
+    public class FuncDeclaration(FunctionTypeSymbol type, bool isStatic, string name, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
+        public bool IsStatic { get; } = isStatic;
         public string Name { get; } = name;
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public List<VariableDeclaration> Params { get; } = @params;

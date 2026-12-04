@@ -3,6 +3,7 @@ using Best_language.src.front;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.IsolatedStorage;
+using System.Net;
 
 namespace Best_language.src.middle
 {
@@ -55,19 +56,6 @@ namespace Best_language.src.middle
             return res;
         }
 
-        private static int GetTypeSize(TypeSymbol type) => type switch
-        {
-            BoolTypeSymbol => 1,
-            IntegerTypeSymbol tmp => (int)tmp.Size,
-            FloatTypeSymbol tmp => (int)tmp.Size,
-            PointerTypeSymbol => 8,
-            ArrayTypeSymbol arr => arr.Size * GetTypeSize(arr.Type),
-            StructTypeSymbol st => st.Size,
-            EnumTypeSymbol @enum => GetTypeSize(@enum.EnumType),
-
-            _ => throw new ArgumentException("")
-        };
-
         private IrValue LowerStruct(BoundExpression ex, StructTypeSymbol type)
         {
             if (ex is BoundAssignmentExpression) return LowerExpression(ex);
@@ -86,7 +74,7 @@ namespace Best_language.src.middle
         {
             switch (expression)
             {
-                case BoundVariableExpression variable when _globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
+                case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
                     {
                         var address = NewIrValue(_typeTable.GetPointer(irGlobal.Type));
                         Emit(new IrGlobalAddress(address, irGlobal.Name));
@@ -126,14 +114,14 @@ namespace Best_language.src.middle
 
                         var idx = LowerExpression(arrayAccess.Idx);
 
-                        if (GetTypeSize(idx.Type) < 8)
+                        if (TypeTable.GetTypeSize(idx.Type) < 8)
                         {
                             var idx64 = NewIrValue(_typeTable.Int64);
                             Emit(new IrConversion(idx64, idx));
                             idx = idx64;
                         }
 
-                        int sizeOf = GetTypeSize(arrayAccess.Type);
+                        int sizeOf = TypeTable.GetTypeSize(arrayAccess.Type);
                         var elAddress = NewIrValue(_typeTable.GetPointer(arrayAccess.Type));
 
                         Emit(new IrIndexedAddress(elAddress, baseAddress, idx, sizeOf));
@@ -144,39 +132,207 @@ namespace Best_language.src.middle
             }
         }
 
-        private byte[] GetBytesFromConstant(BoundExpression ex, TypeSymbol type)
+        private (string name, int offset) LowerGLobalAddress(BoundExpression expression)
         {
-            var bytes = new byte[GetTypeSize(type)];
+            switch (expression)
+            {
+                case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
+                    {
+                        return (variable.Variable.Name, 0);
+                    }
+                case BoundUnaryExpression { Op: Operation.Dereference } unary:
+                    {
+                        return LowerGLobalExpression(unary.Right)!;
+                    }
 
-            WriteConstant(ex, type, bytes);
+                case BoundMemberAccessExpression member:
+                    {
+                        var (name, offset) = LowerGLobalAddress(member.Target);
+                        return (name, offset + member.Field.Offset);
+                    }
+                case BoundArrayAccessExpression arrayAccess:
+                    {
+                        var (name, baseOffset) = LowerGLobalExpression(arrayAccess.Target);
 
-            return bytes;
+                        if (arrayAccess.Idx is not BoundNumberExpression idx) throw new ArgumentException("Index in [] should be constant.");
+
+                        return (name, baseOffset + (int)idx.Value * TypeTable.GetTypeSize(arrayAccess.Type))!;
+                    }
+
+                default: throw new InvalidOperationException($"Cannot lower {expression}");
+            }
         }
 
-        private void WriteConstant(BoundExpression ex, TypeSymbol type, Span<byte> bytes)
+        private (string? name, int offset) LowerGLobalExpression(BoundExpression expression)
         {
-            if (type is ArrayTypeSymbol arr && ex is BoundArrExpression initializer)
+            if (expression.Type is ArrayTypeSymbol) return LowerGLobalAddress(expression);
+
+            switch (expression)
             {
-                int elementSize = GetTypeSize(arr.Type);
-                int count = initializer.Right.Count;
+                case BoundUnaryExpression { Op: Operation.ReferenceOf } unary:
+                    {
+                        return LowerGLobalAddress(unary.Right);
+                    }
+                case BoundNumberExpression when expression.Type is PointerTypeSymbol:
+                    {
+                        return (null, 0);
+                    }
+                case BoundConversionExpression conversion when conversion.Type is PointerTypeSymbol:
+                    {
+                        var operand = conversion.Expression;
 
-                if (count * elementSize > bytes.Length) throw new ArgumentException("Span<byte> is too small.");
+                        if (operand.Type is ArrayTypeSymbol) return LowerGLobalAddress(operand);
 
-                for (int i = 0; i < count; i++)
+                        if(operand.Type is PointerTypeSymbol) return LowerGLobalExpression(operand);
+
+                        if (FoldConversion(operand) is BoundNumberExpression) return (null, 0);
+
+                        throw new NotSupportedException("");
+                    }
+                case BoundBinaryExpression { Op: Operation.Plus or Operation.Minus } binary:
+                    {
+                        bool pointerLeft = binary.Left.Type is PointerTypeSymbol;
+
+                        var pointer = pointerLeft ? binary.Left : binary.Right;
+                        var index = pointerLeft ? binary.Right : binary.Left;
+
+                        TypeSymbol type = pointer.Type switch
+                        {
+                            PointerTypeSymbol p => p.ElementType,
+                            ArrayTypeSymbol arr => arr.Type,
+                            _ => throw new ArgumentException("")
+                        };
+
+                        if (index is BoundConversionExpression) index = FoldConversion(index);
+
+                        if (index is not BoundNumberExpression idx) throw new ArgumentException("Expected index to be a constant");
+
+                        int offset = (int)idx.Value * TypeTable.GetTypeSize(type);
+
+                        var (name, res) = LowerGLobalExpression(pointer);
+
+                        return (name, binary.Op == Operation.Minus ? res - offset : res + offset);
+                    }
+            }
+
+            throw new ArgumentException("");
+        }
+
+        private BoundExpression FoldConversion(BoundExpression expression)
+        {
+            if (expression is not BoundConversionExpression conversion) return expression;
+
+            var operand = FoldConversion(conversion.Expression);
+
+            if (conversion.Type is FloatTypeSymbol fp)
+            {
+                bool isFloat = (int)fp.Size == 4;
+
+                double val = operand switch
                 {
-                    var el = initializer.Right[count - i - 1];
+                    BoundDoubleExpression dp => dp.Value,
 
-                    WriteConstant(el, arr.Type, bytes.Slice(i * elementSize, elementSize));
-                }
+                    BoundNumberExpression num when num.Type is IntegerTypeSymbol type => type.IsSigned switch
+                    {
+                        (true) => (long)num.Value,
+                        (false) => (ulong)num.Value,
+                    },
+
+                    _ => throw new ArgumentException("")
+                };
+
+                return new BoundDoubleExpression(fp, isFloat ? (float)val : val);
+            }
+
+            if (conversion.Type is IntegerTypeSymbol integer)
+            {
+                ulong val;
+
+                if (operand is BoundNumberExpression num) val = num.Value;
+                else if (operand is BoundDoubleExpression dp) val = (ulong)dp.Value;
+                else throw new ArgumentException("");
+
+                return new BoundNumberExpression(integer, val);
+            }
+
+            throw new ArgumentException("Unsupported static numeric conversion");
+        }
+
+        private void WriteGlobalInitializer(BoundExpression? expression, TypeSymbol type, Span<byte> des, int slotOffset, IrGlobal global)
+        {
+            if (expression is null) return;
+
+            if (type is PointerTypeSymbol)
+            {
+                var (target, offset) = LowerGLobalExpression(expression);
+
+                if (target is not null) _fixups.dataAddressFixups.Add((global, slotOffset, target, offset));
+
                 return;
             }
 
+            if (type is ArrayTypeSymbol arr && expression is BoundArrExpression list)
+            {
+                int elSize = TypeTable.GetTypeSize(arr.Type);
+
+                for (int i = 0; i < list.Right.Count; i++)
+                {
+                    int offset = i * elSize;
+
+                    WriteGlobalInitializer(list.Right[list.Right.Count - i - 1], arr.Type, des.Slice(offset, elSize), slotOffset + offset, global);
+                }
+
+                return;
+            }
+
+            if (type is StructTypeSymbol st && expression is BoundArrExpression array)
+            {
+
+                for (int i = 0; i < array.Right.Count; i++)
+                {
+                    int elSize = TypeTable.GetTypeSize(st.Fields[i].Type);
+                    int offset = st.Fields[i].Offset;
+
+                    WriteGlobalInitializer(array.Right[array.Right.Count - i - 1], st.Fields[i].Type, des.Slice(offset, elSize), slotOffset + offset, global);
+                }
+
+                return;
+            }
+
+            if (type is UnionTypeSymbol union && expression is BoundArrExpression arr2)
+            {
+
+                for (int i = 0; i < arr2.Right.Count; i++)
+                {
+                    int elSize = TypeTable.GetTypeSize(union.Fields[i].Type);
+                    int offset = 0;
+
+                    WriteGlobalInitializer(arr2.Right[arr2.Right.Count - i - 1], union.Fields[i].Type, des.Slice(offset, elSize), slotOffset + offset, global);
+                }
+
+                return;
+            }
+
+            WriteConstant(FoldConversion(expression), type, des);
+        }
+
+        private void WriteConstant(BoundExpression? ex, TypeSymbol type, Span<byte> bytes)
+        {
             if (type is IntegerTypeSymbol && ex is BoundNumberExpression num)
             {
                 Span<byte> buffer = stackalloc byte[8];
-                BinaryPrimitives.WriteUInt64BigEndian(buffer, num.Value);
+                BinaryPrimitives.WriteUInt64LittleEndian(buffer, num.Value);
 
                 buffer[..bytes.Length].CopyTo(bytes);
+                return;
+            }
+
+            if (type is FloatTypeSymbol fp && ex is BoundDoubleExpression dub)
+            {
+                if ((int)fp.Size == 4) BinaryPrimitives.WriteSingleLittleEndian(bytes, (float)dub.Value);
+                else if ((int)fp.Size == 8) BinaryPrimitives.WriteDoubleLittleEndian(bytes, dub.Value);
+                else throw new ArgumentException("");
+                return;
             }
 
             throw new NotSupportedException("");

@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Text;
 
 namespace Best_language.src.front
@@ -305,25 +306,38 @@ namespace Best_language.src.front
             [[TokenKind.Float]] = typeTable.Float,
 
             [[TokenKind.Double]] = typeTable.Double,
+            [[TokenKind.Long, TokenKind.Double]] = typeTable.Double,
             [[TokenKind.Double, TokenKind.Long]] = typeTable.Double,
 
         };
-        private (TypeSymbol, bool) ParseType()
+        private (TypeSymbol type, bool isConst, bool isStatic) ParseType()
         {
             List<TokenKind> tmp = [];
 
+            bool isStatic = Consume(TokenKind.Static);
             bool isConst = Consume(TokenKind.Const);
+            bool isVolatile = Consume(TokenKind.Volatile);
 
             while (_tokens[_idx].kind is >= TokenKind.Int and <= TokenKind.UnSigned)
             {
                 tmp.Add(_tokens[_idx++].kind); 
             }
-            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst);
+            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst, isStatic);
+
+            if (tmp.Count == 0 && _tokens[_idx].kind is TokenKind.Indent && _scopes.TryGetTypedef(_tokens[_idx].val!, out var type))
+            {
+                _idx++;
+                return (type, isConst, isStatic);
+            }
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
                 throw new InvalidOperationException($"Unknown field: {string.Join(" ", tmp)}");
 
-            return (res, isConst);
+            if (res == typeTable.Enum) res = ParseEnum();
+            else if (res == typeTable.Struct) res = ParseStruct();
+            else if (res == typeTable.Union) res = ParseUnion();
+
+            return (res, isConst, isStatic);
         }
 
         private (TypeSymbol?, bool) GetTypeSymbol()
@@ -402,7 +416,7 @@ namespace Best_language.src.front
                 sizes.Add((int)num.Value);
             }
 
-            for (int i = sizes.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(_idx.ToString(), sizes[i], res);
+            for (int i = sizes.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes[i], res);
 
             while (outsidePointers != 0)
             {
@@ -410,7 +424,7 @@ namespace Best_language.src.front
                 res = typeTable.GetPointer(res);
             }
 
-            for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(_idx.ToString(), sizes1[i], res);
+            for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes1[i], res);
 
             return (res, isUserType);
         }

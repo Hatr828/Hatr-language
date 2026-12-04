@@ -1,5 +1,8 @@
 using Best_language.src.front;
+using System.Collections;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
@@ -8,13 +11,19 @@ namespace Best_language.src.middle
     public partial class BoundTree
     {
         private readonly BoundScopes _scopes = new();
-        private readonly Dictionary<string, int> _gotoLabels = [];
+        private Stack<BoundSwitchDeclaration> _switches = [];
+        private  Dictionary<string, int> _gotoLabels = [];
+        private  List<BoundVariableDeclaration> _globalVariables = [];
         private TypeTable _typeTable = null!;
         private int _labelId;
 
-        public BoundProgram BindProgram(ProgramNode mainNode, TypeTable typeTable)
+        public (BoundProgram, List<BoundVariableDeclaration>) BindProgram(ProgramNode mainNode, TypeTable typeTable)
         {
             _typeTable = typeTable;
+            _gotoLabels = [];
+            _globalVariables = [];
+            _labelId = 0;
+            _switches = [];
 
             PreProcessAst(mainNode.Nodes);
 
@@ -27,7 +36,7 @@ namespace Best_language.src.middle
             }
             _scopes.RemoveScope();
 
-            return new BoundProgram(statements);
+            return (new BoundProgram(statements), _globalVariables);
         }
         private void PreProcessAst(List<AstNode> nodes)
         {
@@ -50,6 +59,11 @@ namespace Best_language.src.middle
 
                             continue;
                         }
+                    case CodeBlockStatement block:
+                        {
+                            PreProcessAst(block.CodeBlock);
+                            continue;
+                        }
                     case FuncDeclaration func:
                         {
                             PreProcessAst(func.CodeBlock);
@@ -60,17 +74,17 @@ namespace Best_language.src.middle
                         }
                     case SwitchDeclaration @switch:
                         {
-                            foreach (var @case in @switch.Cases ?? []) PreProcessAst(@case.Statements);
+                            PreProcessAst(@switch.CodeBlock);
+                            continue;
+                        }
+                    case CaseDeclaration @case:
+                        {
+                            PreProcessAst(@case.CodeBlock);
                             continue;
                         }
                     case ForDeclaration forDeclaration:
                         {
                             PreProcessAst(forDeclaration.CodeBlock);
-                            continue;
-                        }
-                    case CodeBlockStatement block:
-                        {
-                            PreProcessAst(block.CodeBlock);
                             continue;
                         }
                     case WhileDeclaration whileDeclaration:
@@ -82,16 +96,17 @@ namespace Best_language.src.middle
             }
         }
 
+        private string GetNameCase() => "case" + _labelId++;
+
         private BoundStatement BindStatement(AstNode node)
         {
             switch (node)
             {
                 case VariableDeclarations variables when _scopes.GetAmountOfScopes() == 1:
                     {
-                        BoundGlobalVariablesDeclaration variables2 = new();
-                        foreach (var variable in variables.Variables) variables2.Variables.Add((BoundGlobalVariableDeclaration)BindStatement(variable));
+                        foreach (var variable in variables.Variables) BindStatement(variable);
 
-                        return variables2;
+                        return new BoundEmptyStatement();
                     }
                 case VariableDeclarations variables:
                     {
@@ -111,11 +126,18 @@ namespace Best_language.src.middle
                         {
                             var initializer = BindExpression(declaration.Initializer, targetType: type);
                             if (_scopes.GetAmountOfScopes() == 1)
-                                return new BoundGlobalVariableDeclaration(variable, BindConversion(initializer, type));
+                            {
+                                _globalVariables.Add(new BoundVariableDeclaration(variable, BindConversion(initializer, type)));
+                                return new BoundEmptyStatement();
+                            }
                             else return new BoundVariableDeclaration(variable, BindConversion(initializer, type));
                         }
                         else
-                            if (_scopes.GetAmountOfScopes() == 1) return new BoundGlobalVariableDeclaration(variable, null);
+                            if (_scopes.GetAmountOfScopes() == 1)
+                            {
+                                _globalVariables.Add(new BoundVariableDeclaration(variable, null));
+                                return new BoundEmptyStatement();
+                            }
                             else return new BoundVariableDeclaration(variable, null);
                     }
                 case EnumDeclaration @enum:
@@ -134,68 +156,60 @@ namespace Best_language.src.middle
                     }
                 case StructDeclaration @struct:
                     {
-                        if (!_scopes.TryAddStruct(@struct.Type, @struct.Names))
-                            throw new ArgumentException($"Struct with same name already exist {@struct.Type.Name}");
-
-                        foreach (var item in @struct.Type.Fields) item.Type = ResolveType(item.Type);
-
-                        StructTypeSymbol structType = new(@struct.Type.Name, GetSizeForStruct(@struct.Type.Fields, out var alignment), alignment, @struct.Type.Fields);
-
-                        _scopes.UpdateStruct(structType, @struct.Names);
+                        ResolveType(@struct.Type);
 
                         BoundVariablesDeclaration variables = new();
 
-                        foreach (var variable in @struct.Variables ?? []) variables.Variables.Add((BoundVariableDeclaration)BindStatement(variable));
-
-                        return variables;
+                        return BindStatement(new VariableDeclarations(@struct.Variables));
                     }
                 case UnionDeclaration union:
                     {
-                        if (!_scopes.TryAddUnion(union.Type, union.Names))
-                            throw new ArgumentException($"Union with same name already exist {union.Type.Name}");
+                        ResolveType(union.Type);
 
-                        foreach (var item in union.Type.Fields) item.Type = ResolveType(item.Type);
-
-                        UnionTypeSymbol unionType = new(union.Type.Name, GetSizeForUnion(union.Type.Fields, out var alignment), alignment, union.Type.Fields);
-
-                        _scopes.UpdateUnion(unionType, union.Names);
-
-                        BoundVariablesDeclaration variables = new();
-
-                        foreach (var variable in union.Variables ?? []) variables.Variables.Add((BoundVariableDeclaration)BindStatement(variable));
-
-                        return variables;
+                        return BindStatement(new VariableDeclarations(union.Variables));
                     }
                 case SwitchDeclaration @switch:
                     {
                         var res = new BoundSwitchDeclaration();
+                        _switches.Push(res);
 
-                        var switchEx = BindExpression(@switch.Expression);
-                        if (switchEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
+                        res.Expression =  BindExpression(@switch.Expression);
 
-                        foreach (var @case in @switch.Cases)
-                        {
-                            BoundExpression? caseEx = null;
+                        if (res.Expression.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
 
-                            if (@case.Expression is not null)
-                                caseEx = BindExpression(@case.Expression, true);
+                        _scopes.AddScope();
 
-                            if (caseEx is not null && caseEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
+                        foreach (var statement in @switch.CodeBlock)
+                            res.CodeBlock.Add(BindStatement(statement));
 
-                            if (caseEx is not null)
-                            {
-                                var ex = new BoundBinaryExpression(_typeTable.Int32, Operation.EqualsEquals, switchEx, caseEx);
-                                res.Cases.Add(new(ex, false));
-                            }
-                            else res.Cases.Add(new(null, true));
+                        _scopes.RemoveScope();
+                        _switches.Pop();
 
-                            _scopes.AddScope();
-                            foreach (var statement in @case.Statements) res.Cases[^1].CodeBlock.Add(BindStatement(statement));
-                            _scopes.RemoveScope();
-                        }
                         return res;
                     }
+                case CaseDeclaration @case:
+                    {
+                        BoundExpression? caseEx = null;
+                        BoundCaseDeclaration res;
+                        var @switch = _switches.Peek();
+                        var name = GetNameCase();
 
+                        if (@case.Expression is not null)
+                            caseEx = BindExpression(@case.Expression, true);
+
+                        if (caseEx is not null && caseEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
+
+                        if (caseEx is not null)
+                            caseEx = new BoundBinaryExpression(_typeTable.Int32, Operation.EqualsEquals, @switch.Expression!, caseEx);
+
+                        res = new BoundCaseDeclaration(caseEx, name, true);
+
+                        foreach (var st in @case.CodeBlock) res.CodeBlock.Add(BindStatement(st));
+
+                        @switch.Cases.Add(res);
+
+                        return res;
+                    }
                 case IfDeclaration @if:
                         return BindIf(@if);
 
@@ -426,7 +440,8 @@ namespace Best_language.src.middle
                         {
                             ArrayTypeSymbol arrT => arrT.Size,
                             PointerTypeSymbol pointer => arr.Right.Count,
-                            StructTypeSymbol st => st.Size,
+                            StructTypeSymbol st => st.Fields.Count,
+                            UnionTypeSymbol union => union.Fields.Count,
                             _ => throw new ArgumentException("Expected @union or array type.")
                         };
 
@@ -436,11 +451,15 @@ namespace Best_language.src.middle
                             {
                                 ArrayTypeSymbol arrT => arrT.Type,
                                 PointerTypeSymbol pointer => pointer.ElementType,
-                                StructTypeSymbol st => st.Fields[i],
+                                StructTypeSymbol st => st.Fields[i].Type,
+                                UnionTypeSymbol union => union.Fields[i].Type,
                                 _ => throw new ArgumentException("Expected @union or array type.")
                             };
                             if (arr.Right.Count > i)
-                                expressions.Add(BindConversion(BindExpression(arr.Right[i]), type));
+                            {
+                                var val = BindExpression(arr.Right[i], targetType: type);
+                                expressions.Add(BindConversion(val, type));
+                            }
                             else
                                 expressions.Add(BindConversion(BindExpression(new NumberExpression(0, _typeTable.Int32)), type));
                         }
@@ -449,6 +468,26 @@ namespace Best_language.src.middle
                 case BoolExpression ex:
                     {
                         return new BoundBoolExpression(ex.Value, ex.Type);
+                    }
+                case TernaryExpression ternary:
+                    {
+                        var ex = BindExpression(ternary.Expression);
+                        var left = BindExpression(ternary.Left);
+                        var right = BindExpression(ternary.Right);
+
+                        if (left.Type is not PointerTypeSymbol && right.Type is not PointerTypeSymbol)
+                        {
+                            var type = GetCommonArithmeticType(left.Type, right.Type);
+                            left = BindConversion(left, type);
+                            right = BindConversion(right, type);
+                        }
+                        else
+                        {
+                            left = left.Type is PointerTypeSymbol ? left : BindConversion(left, right.Type);
+                            right = right.Type is PointerTypeSymbol ? right : BindConversion(right, left.Type);
+                        }
+
+                        return new BoundTernaryExpression(ex, left, right);
                     }
                 case BinaryExpression binary:
                     {

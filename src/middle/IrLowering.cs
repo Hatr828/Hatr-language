@@ -1,5 +1,6 @@
 using Best_language.src.front;
 using Microsoft.Extensions.FileProviders;
+using System.Diagnostics;
 using System.Net;
 using System.Numerics;
 
@@ -11,24 +12,39 @@ namespace Best_language.src.middle
         private int _nextLebelId;
         private TypeTable _typeTable = null!;
         private readonly IrProgram _currentProgram = new();
-        private readonly Dictionary<string, IrGlobal> _globalVariables = [];
         private readonly Dictionary<VariableSymbol, IrValue> _variables = [];
         private readonly Stack<string> _breaks = [];
         private readonly Stack<string> _continues = [];
 
+        private Fixups _fixups = new();
+
         private IrValue NewIrValue(TypeSymbol type) => new(_nextId++, type);
         private string NewLabelName(string name) => $"{name}_{_nextLebelId++}";
 
-        public IrProgram Lower(BoundProgram mainNode, TypeTable typeTable)
+        public (IrProgram, Fixups) Lower(BoundProgram mainNode, TypeTable typeTable, List<BoundVariableDeclaration> globals)
         {
             _typeTable = typeTable;
+            _fixups = new();
 
-            foreach (BoundStatement st in mainNode.Statements)
-            {
-                LowerNode(st);
-            }
+            foreach (var global in  globals) LowerGlobal(global);
 
-            return _currentProgram;
+            foreach (var st in mainNode.Statements) LowerNode(st);
+
+            return (_currentProgram, _fixups);
+        }
+
+        public void LowerGlobal(BoundVariableDeclaration variable)
+        {
+            var name = variable.Variable.Name;
+            var type = variable.Variable.Type;
+            var data = new byte[TypeTable.GetTypeSize(type)];
+            var global = new IrGlobal(name, type, data);
+
+            _fixups.globalVariables.Add(name, global);
+
+            WriteGlobalInitializer(variable.Initializer, type, data, 0, global);
+           
+            return;
         }
 
         public void LowerNode(BoundStatement node)
@@ -42,32 +58,6 @@ namespace Best_language.src.middle
                     {
                         var array = LowerExpression(initializer);
                         _variables.Add(variable.Variable, array);
-                        return;
-                    }
-                case BoundGlobalVariablesDeclaration variables:
-                    foreach (var variable in variables.Variables) LowerNode(variable);
-                    return;
-                case BoundGlobalVariableDeclaration variable:
-                    {
-                        var name = variable.Variable.Name;
-                        var type = variable.Variable.Type;
-
-                        if (variable.Initializer is null)
-                        {
-                            var tmp = new IrGlobal(name, type);
-
-                            Emit(tmp);
-
-                            _globalVariables.Add(name, tmp);
-                            return;
-                        }
-
-                        byte[] value = GetBytesFromConstant(variable.Initializer, type);
-                        var global = new IrGlobal(name, type, value);
-
-                        Emit(global);
-
-                        _globalVariables.Add(name, global);
                         return;
                     }
                 case BoundVariableDeclaration variable when variable.Variable.Type is ArrayTypeSymbol arrayType && variable.Initializer is BoundArrExpression initializer:
@@ -111,74 +101,43 @@ namespace Best_language.src.middle
                     return;
 
                 case BoundSwitchDeclaration @switch:
-                    string endLabel = NewLabelName("switch_end");
-                    List<string> labels = [];
-                    string? defaultStartLabel = null;
-
-                    _breaks.Push(endLabel);
-
-                    foreach (var @case in @switch.Cases)
                     {
-                        if (@case.Expression is not null)
+                        string endLabel = NewLabelName("switch_end");
+                        string? defaultStartLabel = null;
+
+                        _breaks.Push(endLabel);
+
+                        LowerExpression(@switch.Expression ?? throw new ArgumentException(""));
+
+                        foreach (var @case in @switch.Cases ?? [])
                         {
-                            string caseEndLabel = NewLabelName("case_end");
-                            IrValue condition = LowerExpression(@case.Expression);
+                            if (@case.Expression is not null)
+                            {
+                                IrValue condition = LowerExpression(@case.Expression);
 
-                            Emit(new IrJumpIfTrue(condition, caseEndLabel));
-
-                            labels.Add(caseEndLabel);
+                                Emit(new IrJumpIfTrue(condition, @case.Name));
+                            }
+                            else defaultStartLabel = @case.Name;
                         }
-                        else defaultStartLabel = NewLabelName("default_start");
+
+                        if (defaultStartLabel is not null) Emit(new IrJump(defaultStartLabel));
+                        else Emit(new IrJump(endLabel));
+
+                        foreach (var st in @switch.CodeBlock ?? []) LowerNode(st);
+
+                        _breaks.Pop();
+
+                        Emit(new IrLabel(endLabel));
+                        return;
                     }
-
-                    if (defaultStartLabel is not null) Emit(new IrJump(defaultStartLabel));
-
-                    int idx = 0;
-                    foreach (var @case in @switch.Cases)
-                    {
-                        if (@case.IsDefault)
-                        {
-                            if (defaultStartLabel is null) continue;
-                            Emit(new IrLabel(defaultStartLabel));
-                            foreach (var statement in @case.CodeBlock) LowerNode(statement);
-                        }
-                        else
-                        {
-                            Emit(new IrLabel(labels[idx++]));
-                            foreach (var statement in @case.CodeBlock) LowerNode(statement);
-                        }
-                    }
-
-                    _breaks.Pop();
-
-                    Emit(new IrLabel(endLabel));
-                    return;
-
                 case BoundCaseDeclaration @case:
-                    if (@case.Expression is not null)
                     {
-                        string caseEndLabel = NewLabelName("case_end");
+                        Emit(new IrLabel(@case.Name));
 
-                        IrValue condition = LowerExpression(@case.Expression);
+                        foreach (var st in @case.CodeBlock ?? []) LowerNode(st);
 
-                        Emit(new IrJumpIfNotTrue(condition, caseEndLabel));
-
-                        foreach (var statement in @case.CodeBlock)
-                            LowerNode(statement);
-
-                        Emit(new IrLabel(caseEndLabel));
+                        return;
                     }
-                    else
-                    {
-                        defaultStartLabel = NewLabelName("default_start");
-
-                        Emit(new IrLabel(defaultStartLabel));
-
-                        foreach (var statement in @case.CodeBlock)
-                            LowerNode(statement);
-                    }
-                    return;
-
                 case BoundBreakStatement:
                     Emit(new IrJump(_breaks.Peek()));
                         return;
@@ -217,7 +176,7 @@ namespace Best_language.src.middle
                     return EmitConstant(num.Value, num.Type);
                 case BoundBoolExpression ex:
                     return EmitConstant((ulong)(ex.Value ? 1 : 0), ex.Type);
-                case BoundVariableExpression variable when _globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
+                case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out _):
                     {
                         var (address, offset) = LowerAddress(variable);
                         var res = NewIrValue(variable.Type);
@@ -311,7 +270,7 @@ namespace Best_language.src.middle
                     {
                         var val = LowerExpression(assignment.Right);
 
-                        if (assignment.Left is BoundVariableExpression variable && !_globalVariables.ContainsKey(variable.Variable.Name))
+                        if (assignment.Left is BoundVariableExpression variable && !_fixups.globalVariables.ContainsKey(variable.Variable.Name))
                         {
                             Emit(new IrVariable(ResolveVariable(variable.Variable), val));
                         }
@@ -330,6 +289,29 @@ namespace Best_language.src.middle
 
                         Emit(new IrLoad(res, address, offset));
                         return res;
+                    }
+                case BoundTernaryExpression ternary:
+                    {
+                        var condition = LowerExpression(ternary.Expression);
+                        var res = NewIrValue(ternary.Type);
+                        string falseLabel = NewLabelName("ternary_false");
+                        string endLabel = NewLabelName("ternary_end");
+
+                        Emit(new IrJumpIfNotTrue(condition, falseLabel));
+
+                        var left = LowerExpression(ternary.Left);
+                        Emit(new IrVariable(res, left));
+
+                        Emit(new IrJump(endLabel));
+
+                        Emit(new IrLabel(falseLabel));
+                        var right = LowerExpression(ternary.Right);
+                        Emit(new IrVariable(res, right));
+
+                        Emit(new IrLabel(endLabel));
+
+                        return res;
+
                     }
                 case BoundUnaryExpression { Op: Operation.ReferenceOf} unary:
                     {
@@ -483,9 +465,10 @@ namespace Best_language.src.middle
             if (@for.Initializer is not null) LowerNode(@for.Initializer);
 
             string forLabel = NewLabelName("for");
+            string stepForLabel = NewLabelName("step_for");
             string endLabel = NewLabelName("end");
 
-            _continues.Push(forLabel);
+            _continues.Push(stepForLabel);
             _breaks.Push(endLabel);
 
             Emit(new IrLabel(forLabel));
@@ -499,6 +482,7 @@ namespace Best_language.src.middle
             foreach (var statement in @for.Statements)
                 LowerNode(statement);
 
+            Emit(new IrLabel(stepForLabel));
             if (@for.Step is not null) LowerExpression(@for.Step);
 
             _continues.Pop();

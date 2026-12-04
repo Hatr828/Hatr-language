@@ -6,23 +6,21 @@ namespace Best_language.src.back.Encoders
     public partial class X64Encoder
     {
         private List<byte> _code = [];
-        private List<PeImport> _importFixups = [];
         private readonly Dictionary<string, string> _dlls = new()
         {
             ["GetStdHandle"] = "kernel32.dll",
             ["ExitProcess"] = "kernel32.dll",
         };
         private List<X64Label> _labelFixups = [];
-        private List<X64Label> _dataFixups = [];
         private Dictionary<string, int> _labels = [];
 
-        public (byte[] bytes, List<PeImport> importFixups, List<X64Label> dataFixups) Encode(List<X64Instruction> instructions)
+        private Fixups _fixups = new();
+
+        public byte[] Encode(List<X64Instruction> instructions, Fixups fixups)
         {
             _code = [];
-            _importFixups = [];
-            _labelFixups = [];
-            _dataFixups = [];
             _labels = [];
+            _fixups = fixups;
 
         outer: foreach (var instruction in instructions)
             {
@@ -54,7 +52,7 @@ namespace Best_language.src.back.Encoders
                 BinaryPrimitives.WriteInt32LittleEndian(res.AsSpan(fixup.Offset, 4), displacement);
             }
 
-            return (res, _importFixups, _dataFixups);
+            return res;
         }
         public void EncodeLabel(X64Operand operand)
         {
@@ -300,7 +298,7 @@ namespace Best_language.src.back.Encoders
             if (importFixup is { } iFixup)
                 _labelFixups.Add(new(iFixup.Size, start + iFixup.Offset, nextInstruction, iFixup.Name));
             if (dataFixup is { } dFixup)
-                _dataFixups.Add(new(4, start + dFixup.Offset, nextInstruction, dFixup.Name));
+                _fixups.dataFixups.Add(new(4, start + dFixup.Offset, nextInstruction, dFixup.Name));
         }
         public void EncodeModRm(List<byte> bytes, int regField, X64Operand operand)
         {
@@ -339,7 +337,7 @@ namespace Best_language.src.back.Encoders
             _code.Add(0xFF);
             _code.Add(0x15);
 
-            _importFixups.Add(new(_code.Count, dll, operand.Name!));
+            _fixups.importFixups.Add(new(_code.Count, dll, operand.Name!));
 
             EncodeInteger(_code, 0, 4);
         }

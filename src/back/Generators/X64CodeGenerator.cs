@@ -18,8 +18,6 @@ namespace Best_language.src.back.Generators
         private readonly IrProgram _irProgram = irProgram;
 
         private readonly Dictionary<IrValue, (int, X64Size)> _locals = [];
-        public readonly List<byte> data = [];
-        public readonly Dictionary<string, int> dataOffsets = [];
 
         private readonly Dictionary<IrValue, (ulong, TypeSymbol)> _constants = [];
         private readonly Dictionary<IrValue, (double, TypeSymbol)> _constantsFP = [];
@@ -32,11 +30,16 @@ namespace Best_language.src.back.Generators
 
         private int _idx;
 
-        public List<X64Instruction> GenerateInstructions()
+        private Fixups _fixups = new();
+
+        public List<X64Instruction> GenerateInstructions(Fixups fixups)
         {
             _idx = 0;
             _instructions = [];
             _irInstructions = _irProgram.Instructions;
+            _fixups = fixups;
+
+            foreach (var (_, global) in _fixups.globalVariables) ResolveGlobalVariable(global);
 
             AppendStartFunc();
 
@@ -443,19 +446,6 @@ namespace Best_language.src.back.Generators
                     case IrConversion conversion:
                         {
                             ConversionGen(conversion);
-                            break;
-                        }
-                    case IrGlobal global:
-                        {
-                            int offset = AlignUp(data.Count, GetTypeAlignment(global.Type));
-
-                            while (data.Count < offset) data.Add(0);
-
-                            dataOffsets.Add(global.Name, offset);
-
-                            if (global.Data is { }) data.AddRange(global.Data);
-                            else
-                                for (int i = 0; i < GetTypeSize(global.Type); i++) data.Add(0);
                             break;
                         }
                     case IrGlobalAddress global:

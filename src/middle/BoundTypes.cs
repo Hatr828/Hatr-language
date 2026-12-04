@@ -1,4 +1,5 @@
 using Best_language.src.front;
+using System.Xml.Linq;
 
 namespace Best_language.src.middle
 {
@@ -53,19 +54,7 @@ namespace Best_language.src.middle
         public List<BoundVariableDeclaration> Variables { get; } = [];
         public override IEnumerable<BoundNode> Children => Variables;
     }
-    public class BoundGlobalVariablesDeclaration : BoundStatement
-    {
-        public List<BoundGlobalVariableDeclaration> Variables { get; } = [];
-        public override IEnumerable<BoundNode> Children => Variables;
-    }
     public class BoundVariableDeclaration(VariableSymbol variable, BoundExpression? initializer) : BoundStatement
-    {
-        public VariableSymbol Variable { get; } = variable;
-        public BoundExpression? Initializer { get; } = initializer;
-        public override string PrintName => $"{GetType().Name}: {Variable.Name} ({Variable.Type})";
-        public override IEnumerable<BoundNode> Children => Initializer is { } t ? [t] : [];
-    }
-    public class BoundGlobalVariableDeclaration(VariableSymbol variable, BoundExpression? initializer) : BoundStatement
     {
         public VariableSymbol Variable { get; } = variable;
         public BoundExpression? Initializer { get; } = initializer;
@@ -98,12 +87,15 @@ namespace Best_language.src.middle
     }
     public class BoundSwitchDeclaration : BoundStatement
     {
+        public BoundExpression? Expression { get; set; }
+        public List<BoundStatement> CodeBlock { get; set; } = [];
         public List<BoundCaseDeclaration> Cases { get; } = [];
-        public override IEnumerable<BoundNode> Children => Cases;
+        public override IEnumerable<BoundNode> Children => CodeBlock ?? [];
     }
-    public class BoundCaseDeclaration(BoundExpression? expression, bool isDefault) : BoundStatement
+    public class BoundCaseDeclaration(BoundExpression? expression, string name, bool isDefault) : BoundStatement
     {
         public bool IsDefault { get; set; } = isDefault;
+        public string Name { get; } = name;
         public BoundExpression? Expression { get; } = expression;
         public List<BoundStatement> CodeBlock { get; } = [];
         public override IEnumerable<BoundNode> Children => CodeBlock.Concat<BoundNode>(Expression is { } t ? [t] : []);
@@ -185,6 +177,7 @@ namespace Best_language.src.middle
     public class BoundConversionExpression(BoundExpression expression, TypeSymbol targetType) : BoundExpression(targetType)
     {
         public BoundExpression Expression { get; } = expression;
+        public override string PrintName => $"{GetType().Name}: {Type}";
         public override IEnumerable<BoundNode> Children => [Expression];
     }
     public class BoundVariableExpression(VariableSymbol variable) : BoundExpression(variable.Type)
@@ -219,6 +212,13 @@ namespace Best_language.src.middle
     {
         public bool Value { get; } = value;
         public override string PrintName => $"{GetType().Name}: {Value}";
+    }
+    public class BoundTernaryExpression(BoundExpression expression, BoundExpression left, BoundExpression right) : BoundExpression(left.Type)
+    {
+        public BoundExpression Expression { get; } = expression;
+        public BoundExpression Left { get; } = left;
+        public BoundExpression Right { get; } = right;
+        public override IEnumerable<BoundNode> Children => [Expression, Left, Right];
     }
     public class BoundBinaryExpression(TypeSymbol type, Operation op, BoundExpression left, BoundExpression right) : BoundExpression(type)
     {
@@ -265,8 +265,8 @@ namespace Best_language.src.middle
         private readonly List<Dictionary<string, (ulong, IntegerTypeSymbol)>> _enums = [];
         private readonly List<Dictionary<string, EnumTypeSymbol>> _userEnums = [];
         private readonly Dictionary<string, FunctionTypeSymbol> _userFunctions = [];
-        private readonly List<Dictionary<string, (StructTypeSymbol, List<string>)>> _userStructs = [];
-        private readonly List<Dictionary<string, (UnionTypeSymbol, List<string>)>> _userUnions = [];
+        private readonly List<Dictionary<string, StructTypeSymbol>> _userStructs = [];
+        private readonly List<Dictionary<string, UnionTypeSymbol>> _userUnions = [];
 
         public bool TryAddVariable(VariableSymbol variable)
         {
@@ -280,21 +280,21 @@ namespace Best_language.src.middle
         {
             return _userEnums[^1].TryAdd(type.Name, type);
         }
-        public bool TryAddStruct(StructTypeSymbol type, List<string> names)
+        public bool TryAddStruct(StructTypeSymbol type)
         {
-            return _userStructs[^1].TryAdd(type.Name, (type, names));
+            return _userStructs[^1].TryAdd(type.Name, type);
         }
-        public bool TryAddUnion(UnionTypeSymbol type, List<string> names)
+        public bool TryAddUnion(UnionTypeSymbol type)
         {
-            return _userUnions[^1].TryAdd(type.Name, (type, names));
+            return _userUnions[^1].TryAdd(type.Name, type);
         }
-        public void UpdateUnion(UnionTypeSymbol type, List<string> names)
+        public void UpdateUnion(UnionTypeSymbol type)
         {
-            _userUnions[^1][type.Name] = (type, names);
+            _userUnions[^1][type.Name] = type;
         }
-        public void UpdateStruct(StructTypeSymbol type, List<string> names)
+        public void UpdateStruct(StructTypeSymbol type)
         {
-            _userStructs[^1][type.Name] = (type, names);
+            _userStructs[^1][type.Name] = type;
         }
         public bool TryAddFunction(string name, FunctionTypeSymbol type)
         {
@@ -337,7 +337,7 @@ namespace Best_language.src.middle
             val = null!;
             return false;
         }
-        public bool TryGetStruct(string name, out (StructTypeSymbol, List<string>) val)
+        public bool TryGetStruct(string name, out StructTypeSymbol val)
         {
             for (int i = 1; i <= _userStructs.Count; i++)
             {
@@ -346,10 +346,10 @@ namespace Best_language.src.middle
                     return true;
                 }
             }
-            val = (null!, null!);
+            val = null!;
             return false;
         }
-        public bool TryGetUnion(string name, out (UnionTypeSymbol, List<string>) val)
+        public bool TryGetUnion(string name, out UnionTypeSymbol val)
         {
             for (int i = 1; i <= _userUnions.Count; i++)
             {
@@ -358,7 +358,7 @@ namespace Best_language.src.middle
                     return true;
                 }
             }
-            val = (null!, null!);
+            val = null!;
             return false;
         }
         public bool TryGetFunction(string name, out FunctionTypeSymbol type) =>  _userFunctions.TryGetValue(name, out type!);

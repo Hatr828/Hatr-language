@@ -22,55 +22,22 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-union Value {
-    int i;
-    double d;
-    unsigned char bytes[9];
-};
-
-struct Box {
-    char before;
-    union Value value;
-    char after;
-};
-
-int main(void)
+int
+main(void)
 {
-    union Value u;
-    union Value *p;
-    struct Box box;
+        int i = 0, *q;
+        void *p;
 
-    if (sizeof(union Value) != 16) return 11;
-    if ((void *)&u.i != (void *)&u) return 12;
-    if ((void *)&u.d != (void *)&u) return 13;
-    if ((void *)&u.bytes[0] != (void *)&u) return 14;
+        i = i ? 0 : 0l;
+        p = i ? (void *) 0 : 0;
+        p = i ? 0 : (void *) 0;
+        p = i ? 0 : (const void *) 0;
+        q = i ? 0 : p;
+        q = i ? p : 0;
+        q = i ? q : 0;
+        q = i ? 0 : q;
 
-    u.i = 42;
-    if (u.i != 42) return 21;
-
-    p = &u;
-    p->d = 2.5;
-    if (u.d != 2.5) return 22;
-
-    p->bytes[0] = 7;
-    p->bytes[8] = 99;
-    if (u.bytes[0] != 7) return 23;
-    if (u.bytes[8] != 99) return 24;
-
-    if ((unsigned char *)&box.value != (unsigned char *)&box + 8)
-        return 31;
-    if ((unsigned char *)&box.after != (unsigned char *)&box + 24)
-        return 32;
-    if (sizeof(struct Box) != 32) return 33;
-
-    box.before = 1;
-    box.after = 2;
-    box.value.d = 3.5;
-
-    if (box.value.d != 3.5) return 34;
-    if (box.before != 1 || box.after != 2) return 35;
-
-    return 0;
+        return (int) q;
 }
                 ";
 #endif
@@ -108,7 +75,7 @@ int main(void)
             sw.Restart();
 
             BoundTree boundTree = new();
-            BoundProgram boundProgram = boundTree.BindProgram(node, Parser.typeTable);
+            var (boundProgram, globals) = boundTree.BindProgram(node, Parser.typeTable);
 
             sw.Stop();
             Console.WriteLine($"BoundTree done in: {sw.ElapsedTicks} ticks");
@@ -120,7 +87,7 @@ int main(void)
             sw.Restart();
 
             IrLowering ir = new();
-            IrProgram irProgram = ir.Lower(boundProgram, Parser.typeTable);
+            var (irProgram, fixups) = ir.Lower(boundProgram, Parser.typeTable, globals);
 
             sw.Stop();
             Console.WriteLine($"IrLowering done in: {sw.ElapsedTicks} ticks");
@@ -133,13 +100,13 @@ int main(void)
             sw.Restart();
 
             X64CodeGenerator codeGen = new(irProgram);
-            List<X64Instruction> instructions = codeGen.GenerateInstructions();
+            List<X64Instruction> instructions = codeGen.GenerateInstructions(fixups);
 
             sw.Stop();
             Console.WriteLine($"X64CodeGenerator done in: {sw.ElapsedTicks} ticks");
             Console.WriteLine("\n ---- \n");
 
-            string assembly = X64Printer.GenerateAsm(instructions, codeGen.data, codeGen.dataOffsets);
+            string assembly = X64Printer.GenerateAsm(instructions, fixups);
             Console.WriteLine(assembly);
 
             BuildAndRun(assembly);
@@ -148,13 +115,13 @@ int main(void)
             sw.Restart();
 
             var encoder = new X64Encoder();
-            var (bytes, importFixups, dataFixups) = encoder.Encode(instructions);
+            byte[] bytes = encoder.Encode(instructions, fixups);
 
             sw.Stop();
             Console.WriteLine($"X64Encoder done in: {sw.ElapsedTicks} ticks");
             Console.WriteLine("\n ---- \n");
 
-            var exe = PeWriter.Build(bytes, importFixups, dataFixups, codeGen.data, codeGen.dataOffsets);
+            var exe = PeWriter.Build(bytes, fixups);
             File.WriteAllBytes("program_.exe", exe);
             RunProcess("program_.exe", "");
         }
