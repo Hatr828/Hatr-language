@@ -186,13 +186,14 @@
         Register, Memory, Immediate, Label, Symbol
     }
     public struct X64Operand(X64ValueKind kind, X64Size size, X64Register register = 0,
-        int offset = 0, long value = 0, string? name = null)
+        int offset = 0, long value = 0, string? name = null, bool flag = false)
     {
         public X64ValueKind Kind { get; init; } = kind;
         public X64Size Size { get; init; } = size;
 
         public X64Register? Register { get; } = register;
         public int Offset { get; } = offset;
+        public bool Flag { get; } = flag;
 
         public long Value { get; } = value;
         public string? Name { get; } = name;
@@ -200,7 +201,7 @@
         public static X64Operand Reg(X64Register register) => new(X64ValueKind.Register, GetSize(register), register);
         public static X64Operand Mem(X64Register register, int offset, X64Size size) => new(X64ValueKind.Memory, size, register, offset);
         public static X64Operand Imm(X64Size size, long value) => new(X64ValueKind.Immediate, size, value: value);
-        public static X64Operand RipRelative(X64Size size, string name) => new(X64ValueKind.Memory, size, name: name);
+        public static X64Operand RipRelative(X64Size size, string name, bool flag = false) => new(X64ValueKind.Memory, size, name: name, flag: flag);
         public static X64Operand Label(string name) => new(X64ValueKind.Label, 0, name: name);
         public static X64Operand Symbol(string name) => new(X64ValueKind.Symbol, 0, name: name);
 

@@ -203,22 +203,21 @@ namespace Best_language.src.front
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Expression is { } t ? [t] : []);
     }
-    public class FuncDeclaration(FunctionTypeSymbol type, bool isStatic, string name, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
+    public class FuncDeclaration(FunctionTypeSymbol type, bool isStatic, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
         public bool IsStatic { get; } = isStatic;
-        public string Name { get; } = name;
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public List<VariableDeclaration> Params { get; } = @params;
 
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Params);
     }
-    public class FuncExpression(string name, List<Expression> @params) : Expression
+    public class FuncExpression(Expression target, List<Expression> @params) : Expression
     {
-        public string Name { get; } = name;
+        public Expression Target { get; } = target;
         public List<Expression> Params { get; } = @params;
 
-        public override IEnumerable<AstNode> Children => Params;
+        public override IEnumerable<AstNode> Children => Params.Concat<AstNode>([Target]);
 
     }
     public class ElseIfDeclaration(Expression expression, List<AstNode> codeBlock) : Statement

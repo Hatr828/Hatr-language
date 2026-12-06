@@ -170,6 +170,7 @@ namespace Best_language.src.middle
             [(Operation.ReferenceOf, typeof(StructTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(ArrayTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(UnionTypeSymbol))] = UnaryRule.ReferenceOf,
+            [(Operation.ReferenceOf, typeof(FunctionTypeSymbol))] = UnaryRule.ReferenceOf,
 
             [(Operation.Dereference, typeof(PointerTypeSymbol))] = UnaryRule.Dereference,
             [(Operation.Dereference, typeof(ArrayTypeSymbol))] = UnaryRule.Dereference,
@@ -352,11 +353,6 @@ namespace Best_language.src.middle
             if (!_scopes.TryAddVariable(var)) throw new ArgumentException($"Variable {var.Name} already exist");
         }
 
-        private void GetVariable(string name, out VariableSymbol variable)
-        {
-            if (!_scopes.TryGetVariable(name, out variable)) throw new ArgumentException($"Variable {name} not exist");
-        }
-
         private static Operation GetOperationFromCompoundOperation(Operation op) => op switch
         {
             Operation.MinusEquals => Operation.Minus,
@@ -380,6 +376,7 @@ namespace Best_language.src.middle
             BoundVariableExpression => true,
             BoundMemberAccessExpression => true,
             BoundArrayAccessExpression => true,
+            BoundFunctionExpression => true,
             BoundUnaryExpression unary when unary.Op is Operation.Dereference => true,
 
             _ => false,

@@ -21,6 +21,12 @@ namespace Best_language.src.back.Printers
             {
                 switch (instruction.Opcode)
                 {
+                    case X64Opcode.lea when instruction.Operands[1].Kind is X64ValueKind.Memory && instruction.Operands[1].Name is { } name:
+                        sb.AppendLine($"    {instruction.Opcode} " +
+                            $"{GetStringFromOperand(instruction.Operands[0])}," +
+                            $" [rel {name}]");
+                        break;
+
                     case >= X64Opcode.cqo and <= X64Opcode.ret:
                         sb.AppendLine($"    {instruction.Opcode} ");
                         break;

@@ -553,6 +553,7 @@ namespace Best_language.src.back.Generators
             IntegerTypeSymbol type => (int)type.Size,
             FloatTypeSymbol type => (int)type.Size,
             PointerTypeSymbol => 8,
+            FunctionTypeSymbol => 8,
             EnumTypeSymbol => 4,
             StructTypeSymbol st => st.Size,
             ArrayTypeSymbol type => checked((int)type.Size * GetTypeSize(type.Type)),
@@ -566,6 +567,7 @@ namespace Best_language.src.back.Generators
             IntegerTypeSymbol tmp => (X64Size)tmp.Size,
             FloatTypeSymbol tmp => (X64Size)tmp.Size,
             PointerTypeSymbol => (X64Size)8,
+            FunctionTypeSymbol => (X64Size)8,
             EnumTypeSymbol => (X64Size)4,
             _ => throw new ArgumentException("")
         };

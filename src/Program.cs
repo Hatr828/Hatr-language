@@ -22,24 +22,24 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-int
-main(void)
+int encode(int a, int b, int c, int d, int e, int f)
 {
-        int i = 0, *q;
-        void *p;
-
-        i = i ? 0 : 0l;
-        p = i ? (void *) 0 : 0;
-        p = i ? 0 : (void *) 0;
-        p = i ? 0 : (const void *) 0;
-        q = i ? 0 : p;
-        q = i ? p : 0;
-        q = i ? q : 0;
-        q = i ? 0 : q;
-
-        return (int) q;
+    return a * 100000 + b * 10000 + c * 1000
+         + d * 100 + e * 10 + f;
 }
-                ";
+
+int main(void)
+{
+    int (*fn)(int, int, int, int, int, int);
+
+    fn = encode;
+    if (fn(1, 2, 3, 4, 5, 6) != 123456)
+        return 1;
+
+    return 0;
+}";
+
+
 #endif
             }
             else

@@ -87,7 +87,7 @@ namespace Best_language.src.front
 
                 ReadOnlySpan<char> word;
 
-                if (char.IsLetter(temp))
+                if (char.IsLetter(temp) || temp is '_')
                 {
                     word = GetWord();
                 }
@@ -122,7 +122,7 @@ namespace Best_language.src.front
                     {
                         res.Add(new(token2));
                     }
-                    else throw new ArgumentException("Unknown token: " + temp);
+                    else throw new ArgumentException($"Unknown token: " + temp + $"\n span: {_code[(_idx-20)..(_idx+20)]}");
                     _idx++;
                     continue;
                 }
@@ -194,6 +194,7 @@ namespace Best_language.src.front
                 {
                     'n' => '\n',
                     'r' => '\r',
+                    't' => '\t',
                     '\\' => '\\',
                     '\'' => '\'',
                     '0' => '\0',
@@ -206,7 +207,11 @@ namespace Best_language.src.front
         public ReadOnlySpan<char> GetString()
         {
             int startIdx = _idx;
-            while (_idx < _code.Length && _code[_idx] is not '\"') _idx++;
+            while (_idx < _code.Length && _code[_idx] is not '\"')
+            {
+                if (_code[_idx] is '\\' && _code[_idx + 1] is '\"') _idx++;
+                _idx++;
+            }
 
             return _code.AsSpan(startIdx.._idx);
         }

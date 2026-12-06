@@ -141,9 +141,12 @@ namespace Best_language.src.back.Generators
 
                             break;
                         }
-                    case IrCall call:
+                    case IrCall or IrCallPointer:
                         {
-                            int count = call.Params.Count;
+                            List<IrValue> @params = _irInstructions[_idx - 1] is IrCall irCall ? irCall.Params : _irInstructions[_idx - 1] is IrCallPointer p ? p.Params : throw new ArgumentException("");
+                            IrValue res = _irInstructions[_idx - 1] is IrCall irCall2 ? irCall2.Res : _irInstructions[_idx - 1] is IrCallPointer p2 ? p2.Res : throw new ArgumentException("");
+
+                            int count = @params.Count;
                             int stackSize = AlignUp(32 + Math.Max(0, count - 4) * 8, 16);
 
                             Emit(new(X64Opcode.sub,
@@ -152,7 +155,7 @@ namespace Best_language.src.back.Generators
 
                             for (int i = 4; i < count; i++)
                             {
-                                var arg = call.Params[i];
+                                var arg = @params[i];
                                 var size = GetX64Size(arg.Type);
 
                                 bool isFloat = arg.Type is FloatTypeSymbol;
@@ -168,22 +171,30 @@ namespace Best_language.src.back.Generators
 
                             for (int i = 0; i < Math.Min(count, 4); i++)
                             {
-                                var arg = call.Params[i];
+                                var arg = @params[i];
                                 var reg = arg.Type is FloatTypeSymbol ? GetFloatParamRegister(i) : GetIntegerParamRegister(i, GetX64Size(arg.Type));
 
                                 LoadValue(arg, reg);
                             }
 
-                            Emit(new(X64Opcode.call, X64Operand.Label(call.Name)));
+                            if (_irInstructions[_idx - 1] is IrCall call)
+                            {
+                                Emit(new(X64Opcode.call, X64Operand.Label(call.Name)));
+                            }
+                            else if (_irInstructions[_idx - 1] is IrCallPointer callPointer)
+                            {
+                                var (slot, size) = GetOrCreateSlot(callPointer.Target);
+                                Emit(new(X64Opcode.call, X64Operand.Mem(X64Register.rbp, -slot, size)));
+                            }
 
                             Emit(new(X64Opcode.add,
                                 X64Operand.Reg(X64Register.rsp),
                                 X64Operand.Imm(X64Size.dword, stackSize)));
 
-                            if (call.Res.Type is not VoidTypeSymbol)
+                            if (res.Type is not VoidTypeSymbol)
                             {
-                                var (slot, size) = GetOrCreateSlot(call.Res);
-                                bool isFloat = call.Res.Type is FloatTypeSymbol;
+                                var (slot, size) = GetOrCreateSlot(res);
+                                bool isFloat = res.Type is FloatTypeSymbol;
                                 var reg = isFloat ? X64Register.xmm0 : GetRegisterSame(size);
                                 var opcode = isFloat ? (size == X64Size.dword ? X64Opcode.movss : X64Opcode.movsd) : X64Opcode.mov;
 
@@ -403,6 +414,18 @@ namespace Best_language.src.back.Generators
 
                             Emit(new(X64Opcode.lea, X64Operand.Reg(X64Register.rax),
                                 X64Operand.Mem(X64Register.rbp, -arrOffset, X64Size.qword)));
+
+                            Emit(new(X64Opcode.mov,
+                                X64Operand.Mem(X64Register.rbp, -pointerOffset, X64Size.qword),
+                                X64Operand.Reg(X64Register.rax)));
+
+                            break;
+                        }
+                    case IrLoadFunc func:
+                        {
+                            var (pointerOffset, _) = GetOrCreateSlot(func.Left);                    
+
+                            Emit(new(X64Opcode.lea, X64Operand.Reg(X64Register.rax), X64Operand.RipRelative(X64Size.qword, func.Name, true)));
 
                             Emit(new(X64Opcode.mov,
                                 X64Operand.Mem(X64Register.rbp, -pointerOffset, X64Size.qword),

@@ -92,6 +92,12 @@ namespace Best_language.src.middle
                     {
                         return (LowerExpression(unary.Right), 0);
                     }
+                case BoundFunctionExpression function:
+                    {
+                        var res = NewIrValue(_typeTable.GetPointer(function.Type));
+                        Emit(new IrLoadFunc(function.FuncType.Name, res));
+                        return (res, 0);
+                    }
 
                 case BoundMemberAccessExpression member:
                     {

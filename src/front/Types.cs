@@ -92,8 +92,9 @@ namespace Best_language.src.front
 
         public override string ToString() => $"{GetType().Name} ({Type})";
     }
-    public class FunctionTypeSymbol(TypeSymbol returnType, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
+    public class FunctionTypeSymbol(TypeSymbol returnType, string name, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
     {
+        public new string Name { get; } = name;
         public TypeSymbol ReturnType { get; } = returnType;
         public List<TypeSymbol> ParamsTypes { get; } = paramsTypes ?? [];
     }

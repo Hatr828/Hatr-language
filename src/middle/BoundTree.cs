@@ -68,7 +68,7 @@ namespace Best_language.src.middle
                         {
                             PreProcessAst(func.CodeBlock);
 
-                            if (!_scopes.TryAddFunction(func.Name, func.Type)) throw new ArgumentException("Function already exist");
+                            if (!_scopes.TryAddFunction(func.Type.Name, func.Type)) throw new ArgumentException("Function already exist");
 
                             continue;
                         }
@@ -247,9 +247,9 @@ namespace Best_language.src.middle
                         foreach (var statement in func.CodeBlock) codeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
 
-                        _scopes.TryGetFunction(func.Name, out var type);
+                        _scopes.TryGetFunction(func.Type.Name, out var type);
 
-                        return new BoundFuncDeclaration(type, func.Name, @params, codeBlock);
+                        return new BoundFuncDeclaration(type, func.Type.Name, @params, codeBlock);
                     }                             
                 case ForDeclaration @for:
                     {
@@ -388,7 +388,15 @@ namespace Best_language.src.middle
                 case FuncExpression func:
                     {
                         if (constantOnly) throw new ArgumentException("Expected constants only");
-                        if (!_scopes.TryGetFunction(func.Name, out var type)) throw new ArgumentException("Unknown function");
+
+                        var target = BindExpression(func.Target);
+
+                        var type = target.Type switch
+                        {
+                            FunctionTypeSymbol t => t,
+                            PointerTypeSymbol { ElementType: FunctionTypeSymbol t } => t,
+                            _ => throw new ArgumentException("Unknown function or variable")
+                        };
 
                         List<BoundExpression> @params = [];
 
@@ -403,15 +411,24 @@ namespace Best_language.src.middle
                             @params.Add(ex);
                         }
 
-                        return new BoundFuncExpression(func.Name, @params, type);
+                        return new BoundFuncExpression(target, @params, type);
                     }
                 case VariableExpression variable:
                     {
                         if (_scopes.TryGetEnumValue(variable.Name, out var val)) return new BoundNumberExpression(val.Item2, val.Item1);
                         if (constantOnly) throw new ArgumentException("Expected constants only");
 
-                        GetVariable(variable.Name, out var variableSymbol);
-                        return new BoundVariableExpression(variableSymbol);
+
+                        if (_scopes.TryGetVariable(variable.Name, out var variableSymbol))
+                        {
+                            return new BoundVariableExpression(variableSymbol);
+                        }
+                        else if (_scopes.TryGetFunction(variable.Name, out var type))
+                        {
+                            return new BoundFunctionExpression(type);
+                        }
+
+                        throw new ArgumentException("Unknown function or variable");
                     }
                 case AssignmentExpression assignment:
                     {

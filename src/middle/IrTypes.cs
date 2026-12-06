@@ -33,7 +33,12 @@ namespace Best_language.src.middle
         public string Name { get; } = name;
         public override string ToString() => $"{GetType().Name}: {Name}";
     }
-
+    public class IrLoadFunc(string name, IrValue left) : IrInstruction
+    {
+        public IrValue Left { get; } = left;
+        public string Name { get; } = name;
+        public override string ToString() => $"{GetType().Name}: {Left} {Name}";
+    }
     public class IrRet(IrValue? res = null) : IrInstruction
     {
         public IrValue? Res { get; } = res;
@@ -143,6 +148,16 @@ namespace Best_language.src.middle
 
         public override string ToString() => $"{GetType().Name}: {Name}, {string.Join(", ", Params)} ({Res})";
     }
+
+    public class IrCallPointer(IrValue target, List<IrValue> @params, IrValue res) : IrInstruction
+    {
+        public IrValue Target { get; } = target;
+        public List<IrValue> Params { get; } = @params;
+        public IrValue Res { get; } = res;
+
+        public override string ToString() => $"{GetType().Name}: {Target}, {string.Join(", ", Params)} ({Res})";
+    }
+
     public class IrArray(IrValue left, int size, List<IrValue> right) : IrInstruction
     {
         public IrValue Left { get; } = left;

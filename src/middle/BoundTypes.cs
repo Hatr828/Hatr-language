@@ -185,6 +185,11 @@ namespace Best_language.src.middle
         public VariableSymbol Variable { get; } = variable;
         public override string PrintName => $"{GetType().Name}: {Variable.Name} ({Variable.Type})";
     }
+    public class BoundFunctionExpression(FunctionTypeSymbol type) : BoundExpression(type)
+    {
+        public FunctionTypeSymbol FuncType { get; } = type;
+        public override string PrintName => $"{GetType().Name}: ({FuncType})";
+    }
     public class BoundMemberAccessExpression(BoundExpression target, FieldSymbol field) : BoundExpression(field.Type)
     {
         public BoundExpression Target { get; } = target;
@@ -244,9 +249,9 @@ namespace Best_language.src.middle
 
         public override IEnumerable<BoundNode> Children => Params.Concat<BoundNode>(CodeBlock);
     }
-    public class BoundFuncExpression(string name, List<BoundExpression> @params, FunctionTypeSymbol type) : BoundExpression(type.ReturnType)
+    public class BoundFuncExpression(BoundExpression target, List<BoundExpression> @params, FunctionTypeSymbol type) : BoundExpression(type.ReturnType)
     {
-        public string Name { get; } = name;
+        public BoundExpression Target { get; } = target;
         public List<BoundExpression> Params { get; } = @params;
 
         public override IEnumerable<BoundNode> Children => Params;

@@ -355,20 +355,6 @@ namespace Best_language.src.front
                         else left = ParseNumber();
                         break;
                     }
-                case TokenKind.Indent when _tokens[_idx + 1].kind is TokenKind.RightParen:
-                    {
-                        string name = _tokens[_idx++].val!;
-                        _idx++;
-                        List<Expression> @params = [];
-
-                        while (!Consume(TokenKind.LeftParen))
-                        {
-                            @params.Add(GetExpression());
-                            if (!CheckKind(TokenKind.LeftParen)) Requires(TokenKind.Comma);
-                        }
-                        left = new FuncExpression(name, @params);
-                        break;
-                    }
                 case TokenKind.Indent:
                     {
                         string name = _tokens[_idx++].val!;
@@ -400,6 +386,19 @@ namespace Best_language.src.front
                     Requires(TokenKind.LeftBracket);
 
                     left = new ArrayAccessExpression(left, idx);
+                    continue;
+                }
+
+                if (Consume(TokenKind.RightParen))
+                {
+                    List<Expression> @params = [];
+
+                    while (!Consume(TokenKind.LeftParen))
+                    {
+                        @params.Add(GetExpression());
+                        if (!CheckKind(TokenKind.LeftParen)) Requires(TokenKind.Comma);
+                    }
+                    left = new FuncExpression(left, @params);
                     continue;
                 }
 
@@ -647,53 +646,77 @@ namespace Best_language.src.front
 
             return fields;
         }
-        private (TypeSymbol type, string? name) GetTypeSpecifier(TypeSymbol baseType, bool convertArray = false)
+        private (TypeSymbol type, string? name) GetTypeSpecifier(TypeSymbol baseType, bool convertArray = false, bool withoutName = false)
         {
-            var (name, parts) = GetTypeSpecifierCore();
+            var (name, parts) = GetTypeSpecifierCore(withoutName);
 
             for (int i = parts.Count - 1; i > -1; i--)
             {
-                var (isPointer, len) = parts[i];
+                var (isPointer, len, @params) = parts[i];
 
-                baseType = isPointer ? typeTable.GetPointer(baseType) : new ArrayTypeSymbol(len, baseType);
+                if (@params is not null) baseType = new FunctionTypeSymbol(baseType, name!, @params);
+                else if (isPointer) baseType = typeTable.GetPointer(baseType);
+                else baseType = new ArrayTypeSymbol(len, baseType);
             }
 
-            if (convertArray && baseType is ArrayTypeSymbol) baseType = typeTable.GetPointer(baseType);
+            if (convertArray && baseType is ArrayTypeSymbol arr) baseType = typeTable.GetPointer(arr.Type);
 
             return (baseType, name);
         }
-        private (string? name, List<(bool isPointer, int len)> parts) GetTypeSpecifierCore(bool withoutName = false)
+        private (string? name, List<(bool isPointer, int len, List<TypeSymbol>? @params)> parts) GetTypeSpecifierCore(bool withoutName)
         {
             int pointerCount = 0;
 
             while (Consume(TokenKind.Multiply)) pointerCount++;
 
-            string? name;
-            List<(bool isPointer, int len)> parts;
+            string? name = null;
+            List<(bool isPointer, int len, List<TypeSymbol>? @params)> parts = [];
 
             if (Consume(TokenKind.RightParen))
             {
-                (name, parts) = GetTypeSpecifierCore();
+                (name, parts) = GetTypeSpecifierCore(withoutName);
                 Requires(TokenKind.LeftParen);
             }
-            else
-            {
-                name = withoutName ? null : Requires(true, TokenKind.Indent);
-                parts = [];
-            }
+            else if (!withoutName) name = Requires(true, TokenKind.Indent);
 
-            while (Consume(TokenKind.RightBracket))
-            {
-                if (Consume(TokenKind.LeftBracket)) parts.Add((false, -1));
-                else
+            while (true)
+            {   if (Consume(TokenKind.RightBracket))
                 {
-                    NumberExpression ex = (NumberExpression)GetExpression();
-                    parts.Add((false, checked((int)ex.Value)));
-                    Requires(TokenKind.LeftBracket);
+                    if (Consume(TokenKind.LeftBracket)) parts.Add((false, -1, null));
+                    else
+                    {
+                        NumberExpression ex = (NumberExpression)GetExpression();
+                        parts.Add((false, checked((int)ex.Value), null));
+                        Requires(TokenKind.LeftBracket);
+                    }
+                    continue;
                 }
+
+                if (Consume(TokenKind.RightParen))
+                {
+                    List<TypeSymbol> @params = [];
+
+                    if (!Consume(TokenKind.LeftParen))
+                    {
+                        do
+                        {
+                            var (paramBaseType, _, _) = ParseType();
+                            var (paramType, _) = GetTypeSpecifier(paramBaseType, withoutName: true);
+
+                            @params.Add(paramType);
+                        } while (Consume(TokenKind.Comma));
+
+                        Requires(TokenKind.LeftParen);
+                    }
+
+                    parts.Add((false, -1, @params));
+                    continue;
+                }
+
+                break;
             }
 
-            for (int i = 0; i < pointerCount; i++) parts.Add((true, 0));
+            for (int i = 0; i < pointerCount; i++) parts.Add((true, 0, null));
 
             return (name, parts);
         }
@@ -737,7 +760,7 @@ namespace Best_language.src.front
 
                 GetBlockCode(block);
 
-                return new FuncDeclaration(new(type, types), isStatic, name, @params is not null ? @params.Variables : [], block);
+                return new FuncDeclaration(new(type, name, types), isStatic, @params is not null ? @params.Variables : [], block);
             }
 
             throw new ArgumentException("Not function, expected function");

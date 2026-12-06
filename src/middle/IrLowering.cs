@@ -226,10 +226,18 @@ namespace Best_language.src.middle
 
                         var res = NewIrValue(func.Type);
 
-                        Emit(new IrCall(func.Name, @params, res));
+                        var target = LowerExpression(func.Target);
+
+                        Emit(new IrCallPointer(target, @params, res));
 
                         return res;
-                    } 
+                    }
+                case BoundFunctionExpression function:
+                    {
+                        var res = NewIrValue(_typeTable.GetPointer(function.Type));
+                        Emit(new IrLoadFunc(function.FuncType.Name, res));
+                        return res;
+                    }
                 case BoundMemberAccessExpression memberAccess:
                     {
                         var (address, offset) = LowerAddress(memberAccess);
@@ -313,6 +321,10 @@ namespace Best_language.src.middle
                         return res;
 
                     }
+                case BoundUnaryExpression { Op: Operation.Dereference, Type: FunctionTypeSymbol} unary:
+                    {
+                        return LowerExpression(unary.Right);
+                    }
                 case BoundUnaryExpression { Op: Operation.ReferenceOf} unary:
                     {
                         var (address, offset) = LowerAddress(unary.Right);
@@ -345,6 +357,7 @@ namespace Best_language.src.middle
                         }
 
                         var right = LowerExpression(unary.Right);
+
                         var result = NewIrValue(unary.Type);
 
                         Emit(new IrUnary(unary.Op, right, result));

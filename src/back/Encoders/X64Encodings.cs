@@ -12,6 +12,7 @@ namespace Best_language.src.back.Encoders
             ["ExitProcess"] = "kernel32.dll",
         };
         private List<X64Label> _labelFixups = [];
+        private List<X64Label> _callFixups = [];
         private Dictionary<string, int> _labels = [];
 
         private Fixups _fixups = new();
@@ -51,6 +52,16 @@ namespace Best_language.src.back.Encoders
 
                 BinaryPrimitives.WriteInt32LittleEndian(res.AsSpan(fixup.Offset, 4), displacement);
             }
+
+            foreach (var fixup in _callFixups)
+            {
+                if (!_labels.TryGetValue(fixup.Name, out int target)) throw new ArgumentException("");
+
+                int displacement = checked(target - fixup.NextInstruction);
+
+                BinaryPrimitives.WriteInt32LittleEndian(res.AsSpan(fixup.Offset, 8), displacement);
+            }
+
 
             return res;
         }
@@ -181,6 +192,7 @@ namespace Best_language.src.back.Encoders
 
             (int Offset, int Size, string Name)? importFixup = null;
             (int Offset, string Name)? dataFixup = null;
+            (int Offset, string Name)? callFixup = null;
 
             bool prefix = (form.Prefixes & X64Prefixes.OperandSize) != 0 || (size == 2 &&
                 (form.SizeMode is X64OperandSizeMode.Standard || form.SizeMode is X64OperandSizeMode.Default64));
@@ -264,10 +276,16 @@ namespace Best_language.src.back.Encoders
 
                 var rm = GetOperand(form, operands, X64OperandRole.ModRmRm);
 
-                if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name)
+                if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name && rm.Flag)
                 {
                     bytes.Add((byte)(((regField & 7) << 3) | 0x05));
-                    dataFixup = (bytes.Count, name);
+                    callFixup = (bytes.Count, name);
+                    EncodeInteger(bytes, 0, 4);
+                }
+                else if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name2)
+                {
+                    bytes.Add((byte)(((regField & 7) << 3) | 0x05));
+                    dataFixup = (bytes.Count, name2);
                     EncodeInteger(bytes, 0, 4);
                 }
                 else EncodeModRm(bytes, regField, rm);
@@ -299,6 +317,8 @@ namespace Best_language.src.back.Encoders
                 _labelFixups.Add(new(iFixup.Size, start + iFixup.Offset, nextInstruction, iFixup.Name));
             if (dataFixup is { } dFixup)
                 _fixups.dataFixups.Add(new(4, start + dFixup.Offset, nextInstruction, dFixup.Name));
+            if (callFixup is { } cFixup)
+                _callFixups.Add(new(8, start + cFixup.Offset, nextInstruction, cFixup.Name));
         }
         public void EncodeModRm(List<byte> bytes, int regField, X64Operand operand)
         {
