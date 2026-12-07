@@ -425,7 +425,7 @@ namespace Best_language.src.back.Generators
                         {
                             var (pointerOffset, _) = GetOrCreateSlot(func.Left);                    
 
-                            Emit(new(X64Opcode.lea, X64Operand.Reg(X64Register.rax), X64Operand.RipRelative(X64Size.qword, func.Name, true)));
+                            Emit(new(func.IsImport ? X64Opcode.mov : X64Opcode.lea, X64Operand.Reg(X64Register.rax), X64Operand.RipRelative(X64Size.qword, func.Name, func.IsImport ? X64Additional.ImportAsNumber : X64Additional.FunctionAsNumber)));        
 
                             Emit(new(X64Opcode.mov,
                                 X64Operand.Mem(X64Register.rbp, -pointerOffset, X64Size.qword),

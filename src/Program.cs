@@ -22,24 +22,35 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-int encode(int a, int b, int c, int d, int e, int f)
-{
-    return a * 100000 + b * 10000 + c * 1000
-         + d * 100 + e * 10 + f;
-}
+void *GetProcessHeap(void);
+void *HeapAlloc(void *heap, unsigned long flags, unsigned long long size);
+int HeapFree(void *heap, unsigned long flags, void *memory);
 
 int main(void)
 {
-    int (*fn)(int, int, int, int, int, int);
+    void *heap = GetProcessHeap();
+    unsigned char *memory;
 
-    fn = encode;
-    if (fn(1, 2, 3, 4, 5, 6) != 123456)
-        return 1;
+    if (!heap)
+        return 21;
+
+    memory = HeapAlloc(heap, 8, 4);
+    if (!memory)
+        return 22;
+
+    if (memory[0] != 0)
+    {
+        HeapFree(heap, 0, memory);
+        return 23;
+    }
+
+    if (!HeapFree(heap, 0, memory))
+        return 24;
 
     return 0;
 }";
 
-
+                
 #endif
             }
             else
@@ -75,7 +86,7 @@ int main(void)
             sw.Restart();
 
             BoundTree boundTree = new();
-            var (boundProgram, globals) = boundTree.BindProgram(node, Parser.typeTable);
+            var (boundProgram, fixups) = boundTree.BindProgram(node, Parser.typeTable);
 
             sw.Stop();
             Console.WriteLine($"BoundTree done in: {sw.ElapsedTicks} ticks");
@@ -87,7 +98,7 @@ int main(void)
             sw.Restart();
 
             IrLowering ir = new();
-            var (irProgram, fixups) = ir.Lower(boundProgram, Parser.typeTable, globals);
+            var irProgram = ir.Lower(boundProgram, Parser.typeTable, fixups);
 
             sw.Stop();
             Console.WriteLine($"IrLowering done in: {sw.ElapsedTicks} ticks");
@@ -122,6 +133,7 @@ int main(void)
             Console.WriteLine("\n ---- \n");
 
             var exe = PeWriter.Build(bytes, fixups);
+
             File.WriteAllBytes("program_.exe", exe);
             RunProcess("program_.exe", "");
         }

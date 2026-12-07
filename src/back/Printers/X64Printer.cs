@@ -10,8 +10,8 @@ namespace Best_language.src.back.Printers
             StringBuilder sb = new();
 
             sb.AppendLine("global  start");
-            sb.AppendLine("extern ExitProcess");
-            sb.AppendLine("extern GetStdHandle");
+            
+            foreach (var import in fixups.imports) sb.AppendLine($"extern {import}");
 
             AppendDataSection(sb, fixups);
 
@@ -21,8 +21,8 @@ namespace Best_language.src.back.Printers
             {
                 switch (instruction.Opcode)
                 {
-                    case X64Opcode.lea when instruction.Operands[1].Kind is X64ValueKind.Memory && instruction.Operands[1].Name is { } name:
-                        sb.AppendLine($"    {instruction.Opcode} " +
+                    case X64Opcode.lea or X64Opcode.mov when instruction.Operands[1].Kind is X64ValueKind.Memory && instruction.Operands[1].Name is { } name:
+                        sb.AppendLine($"    {X64Opcode.lea} " +
                             $"{GetStringFromOperand(instruction.Operands[0])}," +
                             $" [rel {name}]");
                         break;

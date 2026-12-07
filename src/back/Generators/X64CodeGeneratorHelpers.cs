@@ -640,22 +640,6 @@ namespace Best_language.src.back.Generators
             X64Size.qword => X64Register.rax,
             _ => throw new ArgumentException("")
         };
-        private static X64Register GetRegister(TypeSymbol type) => type switch
-        {
-            BoolTypeSymbol => X64Register.r8b,
-            IntegerTypeSymbol tmp => GetRegister((int)tmp.Size),
-            FloatTypeSymbol tmp => GetRegister((int)tmp.Size),
-            PointerTypeSymbol => X64Register.rax,
-            _ => throw new ArgumentException("")
-        };
-        private static X64Register GetRegister(int size) => size switch
-        {
-            1 => X64Register.r8b,
-            2 => X64Register.cx,
-            4 => X64Register.edx,
-            8 => X64Register.rax,
-            _ => throw new ArgumentException("")
-        };
 
         private static X64Register GetFloatParamRegister(int idx) => idx switch
         {
@@ -704,6 +688,8 @@ namespace Best_language.src.back.Generators
             Emit(new(X64Opcode.mov, X64Operand.Reg(X64Register.ecx), X64Operand.Reg(X64Register.eax)));
 
             Emit(new(X64Opcode.call, X64Operand.Symbol("ExitProcess")));
+
+            _fixups.imports.Add("ExitProcess");
         }
 
         private void FuncEpilogue()

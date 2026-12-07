@@ -28,18 +28,18 @@ namespace Best_language.src.front
     public enum TokenKind : byte
     {
         Typedef, Sizeof,
-        Arrow, Static, Question,
+        Arrow, Static, Question, Const, Register,
 
         // Do not move
         Int,
-        Const, Volatile, 
+        Volatile, 
         Enum, Struct, Union,
         Void,
         Long, Char, Short, Bool, Float,  Double,
         Signed,  UnSigned,
         //
 
-        U, L, LU, UL, LL, ULL, LLU, F,
+        U, L, LU, UL, LL, ULL, LLU, F, X, B,
 
         True, False,
 
@@ -89,6 +89,7 @@ namespace Best_language.src.front
 
             ["static"] = TokenKind.Static,
             ["const"] = TokenKind.Const,
+            ["register"] = TokenKind.Register,
             ["volatile"] = TokenKind.Volatile,
 
             ["union"] = TokenKind.Union,
@@ -134,7 +135,27 @@ namespace Best_language.src.front
             ["ULL"] = TokenKind.ULL,
             ["LLU"] = TokenKind.LLU,
             ["F"] = TokenKind.F,
+            ["X"] = TokenKind.X,
+            ["B"] = TokenKind.B,
 
+            ["Ul"] = TokenKind.UL,
+            ["Lu"] = TokenKind.LU,
+            ["uL"] = TokenKind.UL,
+            ["lU"] = TokenKind.LU,
+
+            ["ULl"] = TokenKind.ULL,
+            ["LLu"] = TokenKind.LLU,
+            ["Ull"] = TokenKind.ULL,
+            ["Llu"] = TokenKind.LLU,
+            ["uLL"] = TokenKind.ULL,
+            ["lLU"] = TokenKind.LLU,
+            ["ulL"] = TokenKind.ULL,
+            ["llU"] = TokenKind.LLU,
+            ["UlL"] = TokenKind.ULL,
+            ["LlU"] = TokenKind.LLU,
+
+            ["b"] = TokenKind.B,
+            ["x"] = TokenKind.X,
             ["u"] = TokenKind.U,
             ["l"] = TokenKind.L,
             ["ul"] = TokenKind.UL,

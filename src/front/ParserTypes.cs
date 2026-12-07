@@ -11,7 +11,7 @@ namespace Best_language.src.front
         public virtual string PrintName => GetType().Name;
         public virtual IEnumerable<AstNode> Children => [];
     }
-    public class EmptyNode : AstNode;
+    public class EmptyNode : Statement;
     public class ProgramNode(List<AstNode> nodes) : AstNode
     {
         public List<AstNode> Nodes { get; } = nodes;
@@ -141,16 +141,17 @@ namespace Best_language.src.front
         public override IEnumerable<AstNode> Children => [Left, Right];
     }
 
-    public class ArrayExpression(List<Expression> right) : Expression
+    public class ArrayExpression(List<Expression> right, bool isString) : Expression
     {
+        public bool IsString { get; } = isString;
         public List<Expression> Right { get; } = right;
 
         public override IEnumerable<AstNode> Children => Right;
     }
-    public class ExpressionStatement(Expression right) : Statement
+    public class ExpressionStatements(List<Expression> right) : Statement
     {
-        public Expression Right { get; } = right;
-        public override IEnumerable<AstNode> Children => [Right];
+        public List<Expression> Right { get; } = right;
+        public override IEnumerable<AstNode> Children => Right;
     }
     public class GotoStatement(string to) : Statement
     {
@@ -210,7 +211,14 @@ namespace Best_language.src.front
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public List<VariableDeclaration> Params { get; } = @params;
 
+        public override string PrintName => $"{GetType().Name}: {Type.Name}";
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Params);
+    }
+    public class FuncPrototypeDeclaration(FunctionTypeSymbol type, bool isStatic, List<VariableDeclaration> @params) : Statement
+    {
+        public FunctionTypeSymbol Type { get; } = type;
+        public bool IsStatic { get; } = isStatic;
+        public List<VariableDeclaration> Params { get; } = @params;
     }
     public class FuncExpression(Expression target, List<Expression> @params) : Expression
     {
@@ -247,12 +255,12 @@ namespace Best_language.src.front
 
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>([Expression]);
     }
-    public class ForDeclaration(AstNode? initializer, Expression? expression, Expression? step, List<AstNode> codeBlock) : Statement
+    public class ForDeclaration(AstNode? initializer, Expression? expression, List<Expression>? step, List<AstNode> codeBlock) : Statement
     {
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public AstNode? Initializer { get; } = initializer;
         public Expression? Expression { get; } = expression;
-        public Expression? Step { get; } = step;
+        public List<Expression>? Step { get; } = step;
 
         public override IEnumerable<AstNode> Children
         {
@@ -260,7 +268,7 @@ namespace Best_language.src.front
             {
                 if (Initializer is not null) yield return Initializer;
                 if (Expression is not null) yield return Expression;
-                if (Step is not null) yield return Step;
+                foreach (AstNode node in Step ?? []) yield return node;
                 foreach (AstNode node in CodeBlock ?? []) yield return node;
             }
         }

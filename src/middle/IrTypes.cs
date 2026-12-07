@@ -33,10 +33,11 @@ namespace Best_language.src.middle
         public string Name { get; } = name;
         public override string ToString() => $"{GetType().Name}: {Name}";
     }
-    public class IrLoadFunc(string name, IrValue left) : IrInstruction
+    public class IrLoadFunc(string name, IrValue left, bool isImport) : IrInstruction
     {
         public IrValue Left { get; } = left;
         public string Name { get; } = name;
+        public bool IsImport { get; } = isImport;
         public override string ToString() => $"{GetType().Name}: {Left} {Name}";
     }
     public class IrRet(IrValue? res = null) : IrInstruction

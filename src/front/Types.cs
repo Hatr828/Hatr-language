@@ -88,14 +88,14 @@ namespace Best_language.src.front
     public class ArrayTypeSymbol(int size, TypeSymbol type) : TypeSymbol("array", type.isConst)
     {
         public TypeSymbol Type { get; } = type;
-        public int Size { get; } = size;
+        public int Size { get; set; } = size;
 
         public override string ToString() => $"{GetType().Name} ({Type})";
     }
     public class FunctionTypeSymbol(TypeSymbol returnType, string name, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
     {
         public new string Name { get; } = name;
-        public TypeSymbol ReturnType { get; } = returnType;
+        public TypeSymbol ReturnType { get; set; } = returnType;
         public List<TypeSymbol> ParamsTypes { get; } = paramsTypes ?? [];
     }
 

@@ -39,10 +39,10 @@ namespace Best_language.src.middle
         public VariableSymbol Variable { get; } = variable;
     }
     public class BoundEmptyStatement() : BoundStatement;
-    public class BoundExpressionStatement(BoundExpression expression) : BoundStatement
+    public class BoundExpressionsStatement(List<BoundExpression> expressions) : BoundStatement
     {
-        public BoundExpression Expression { get; } = expression;
-        public override IEnumerable<BoundNode> Children => [Expression];
+        public List<BoundExpression> Expressions { get; } = expressions;
+        public override IEnumerable<BoundNode> Children => Expressions;
     }
     public class BoundProgram(List<BoundStatement> statements) : BoundNode
     {
@@ -118,19 +118,19 @@ namespace Best_language.src.middle
         public bool IsDoWhile { get; } = isDoWhile;
         public override IEnumerable<BoundNode> Children => CodeBlock.Concat<BoundNode>([Expression]);
     }
-    public class BoundForDeclaration(BoundStatement? initializer, BoundExpression? expression, BoundExpression? step) : BoundStatement
+    public class BoundForDeclaration(BoundStatement? initializer, BoundExpression? expression, List<BoundExpression>? step) : BoundStatement
     {
         public List<BoundStatement> Statements { get; set; } = [];
         public BoundStatement? Initializer { get; } = initializer;
         public BoundExpression? Expression { get; } = expression;
-        public BoundExpression? Step { get; } = step;
+        public List<BoundExpression>? Step { get; } = step;
         public override IEnumerable<BoundNode> Children
         {
             get
             {
                 if (Initializer is not null) yield return Initializer;
                 if (Expression is not null) yield return Expression;
-                if (Step is not null) yield return Step;
+                foreach (BoundNode node in Step ?? []) yield return node;
                 foreach (BoundStatement node in Statements ?? []) yield return node;
             }
         }
@@ -185,8 +185,9 @@ namespace Best_language.src.middle
         public VariableSymbol Variable { get; } = variable;
         public override string PrintName => $"{GetType().Name}: {Variable.Name} ({Variable.Type})";
     }
-    public class BoundFunctionExpression(FunctionTypeSymbol type) : BoundExpression(type)
+    public class BoundFunctionExpression(FunctionTypeSymbol type, bool isImport = false) : BoundExpression(type)
     {
+        public bool IsImport { get; } = isImport;
         public FunctionTypeSymbol FuncType { get; } = type;
         public override string PrintName => $"{GetType().Name}: ({FuncType})";
     }
@@ -300,6 +301,10 @@ namespace Best_language.src.middle
         public void UpdateStruct(StructTypeSymbol type)
         {
             _userStructs[^1][type.Name] = type;
+        }
+        public void UpdateFunction(FunctionTypeSymbol type)
+        {
+            _userFunctions[type.Name] = type;
         }
         public bool TryAddFunction(string name, FunctionTypeSymbol type)
         {

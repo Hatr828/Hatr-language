@@ -124,6 +124,13 @@
         Repne = 2, // REPeat REPeat while Not Equal
         Rep = 4 // REPeat same opcode as for REPE  REPeat while Equal (0xF3)
     }
+
+    public enum X64Additional : byte
+    {
+        None,
+        FunctionAsNumber,
+        ImportAsNumber,
+    }
     public struct PeImport(int offset, string dll, string name)
     {
         public int Offset = offset;
@@ -186,14 +193,14 @@
         Register, Memory, Immediate, Label, Symbol
     }
     public struct X64Operand(X64ValueKind kind, X64Size size, X64Register register = 0,
-        int offset = 0, long value = 0, string? name = null, bool flag = false)
+        int offset = 0, long value = 0, string? name = null, X64Additional additional = X64Additional.None)
     {
         public X64ValueKind Kind { get; init; } = kind;
         public X64Size Size { get; init; } = size;
 
         public X64Register? Register { get; } = register;
         public int Offset { get; } = offset;
-        public bool Flag { get; } = flag;
+        public X64Additional Additional { get; } = additional;
 
         public long Value { get; } = value;
         public string? Name { get; } = name;
@@ -201,7 +208,7 @@
         public static X64Operand Reg(X64Register register) => new(X64ValueKind.Register, GetSize(register), register);
         public static X64Operand Mem(X64Register register, int offset, X64Size size) => new(X64ValueKind.Memory, size, register, offset);
         public static X64Operand Imm(X64Size size, long value) => new(X64ValueKind.Immediate, size, value: value);
-        public static X64Operand RipRelative(X64Size size, string name, bool flag = false) => new(X64ValueKind.Memory, size, name: name, flag: flag);
+        public static X64Operand RipRelative(X64Size size, string name, X64Additional additional = X64Additional.None) => new(X64ValueKind.Memory, size, name: name, additional: additional);
         public static X64Operand Label(string name) => new(X64ValueKind.Label, 0, name: name);
         public static X64Operand Symbol(string name) => new(X64ValueKind.Symbol, 0, name: name);
 

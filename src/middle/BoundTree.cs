@@ -13,17 +13,19 @@ namespace Best_language.src.middle
         private readonly BoundScopes _scopes = new();
         private Stack<BoundSwitchDeclaration> _switches = [];
         private  Dictionary<string, int> _gotoLabels = [];
-        private  List<BoundVariableDeclaration> _globalVariables = [];
         private TypeTable _typeTable = null!;
+        private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
+        private Fixups _fixups = new();
         private int _labelId;
 
-        public (BoundProgram, List<BoundVariableDeclaration>) BindProgram(ProgramNode mainNode, TypeTable typeTable)
+        public (BoundProgram, Fixups) BindProgram(ProgramNode mainNode, TypeTable typeTable)
         {
             _typeTable = typeTable;
             _gotoLabels = [];
-            _globalVariables = [];
             _labelId = 0;
             _switches = [];
+            _prototypes = [];
+            _fixups = new();
 
             PreProcessAst(mainNode.Nodes);
 
@@ -36,7 +38,7 @@ namespace Best_language.src.middle
             }
             _scopes.RemoveScope();
 
-            return (new BoundProgram(statements), _globalVariables);
+            return (new BoundProgram(statements), _fixups);
         }
         private void PreProcessAst(List<AstNode> nodes)
         {
@@ -67,9 +69,6 @@ namespace Best_language.src.middle
                     case FuncDeclaration func:
                         {
                             PreProcessAst(func.CodeBlock);
-
-                            if (!_scopes.TryAddFunction(func.Type.Name, func.Type)) throw new ArgumentException("Function already exist");
-
                             continue;
                         }
                     case SwitchDeclaration @switch:
@@ -124,10 +123,18 @@ namespace Best_language.src.middle
 
                         if (declaration.Initializer is not null)
                         {
+                            if (type is ArrayTypeSymbol { Size: -1 } arr)
+                            {
+                                if (declaration.Initializer is not ArrayExpression ex) throw new ArgumentException("Expected array expression");
+
+                                arr.Size = ex.Right.Count;
+                            }
+
                             var initializer = BindExpression(declaration.Initializer, targetType: type);
+
                             if (_scopes.GetAmountOfScopes() == 1)
                             {
-                                _globalVariables.Add(new BoundVariableDeclaration(variable, BindConversion(initializer, type)));
+                                _fixups.globalVariables_BoundTree.Add(new BoundVariableDeclaration(variable, BindConversion(initializer, type)));
                                 return new BoundEmptyStatement();
                             }
                             else return new BoundVariableDeclaration(variable, BindConversion(initializer, type));
@@ -135,7 +142,7 @@ namespace Best_language.src.middle
                         else
                             if (_scopes.GetAmountOfScopes() == 1)
                             {
-                                _globalVariables.Add(new BoundVariableDeclaration(variable, null));
+                                _fixups.globalVariables_BoundTree.Add(new BoundVariableDeclaration(variable, null));
                                 return new BoundEmptyStatement();
                             }
                             else return new BoundVariableDeclaration(variable, null);
@@ -150,13 +157,18 @@ namespace Best_language.src.middle
 
                         BoundVariablesDeclaration variables = new();
 
-                        foreach (var variable in @enum.Variables) variables.Variables.Add((BoundVariableDeclaration)BindStatement(variable));
+                        foreach (var variable in @enum.Variables)
+                        {
+                            var t = BindStatement(variable);
+                            if (t is BoundEmptyStatement) continue;
+                            variables.Variables.Add((BoundVariableDeclaration)t);
+                        }
 
                         return variables;
                     }
                 case StructDeclaration @struct:
                     {
-                        ResolveType(@struct.Type);
+                        ResolveType(@struct.Type, isTypeDeclaration: true);
 
                         BoundVariablesDeclaration variables = new();
 
@@ -164,7 +176,7 @@ namespace Best_language.src.middle
                     }
                 case UnionDeclaration union:
                     {
-                        ResolveType(union.Type);
+                        ResolveType(union.Type, isTypeDeclaration: true);
 
                         return BindStatement(new VariableDeclarations(union.Variables));
                     }
@@ -204,7 +216,9 @@ namespace Best_language.src.middle
 
                         res = new BoundCaseDeclaration(caseEx, name, true);
 
+                        _scopes.AddScope(); // unwonted behavior here
                         foreach (var st in @case.CodeBlock) res.CodeBlock.Add(BindStatement(st));
+                        _scopes.RemoveScope();
 
                         @switch.Cases.Add(res);
 
@@ -231,8 +245,19 @@ namespace Best_language.src.middle
                         _scopes.RemoveScope();
                         return res;
                     }
+                case FuncPrototypeDeclaration func:
+                    {
+                        ResolveType(func.Type);
+                        _prototypes.Add(func.Type.Name, func.Type);
+                        _fixups.imports.Add(func.Type.Name);
+                        return new BoundEmptyStatement();
+                    }
                 case FuncDeclaration func:
                     {
+                        ResolveType(func.Type);
+
+                        if (!_scopes.TryAddFunction(func.Type.Name, func.Type)) throw new ArgumentException("Function already exist"); 
+
                         List<BoundStatement> codeBlock = [];
                         List<BoundVariableDeclaration> @params = [];
 
@@ -247,18 +272,18 @@ namespace Best_language.src.middle
                         foreach (var statement in func.CodeBlock) codeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
 
-                        _scopes.TryGetFunction(func.Type.Name, out var type);
 
-                        return new BoundFuncDeclaration(type, func.Type.Name, @params, codeBlock);
+                        return new BoundFuncDeclaration(func.Type, func.Type.Name, @params, codeBlock);
                     }                             
                 case ForDeclaration @for:
                     {
                         _scopes.AddScope();
                         BoundStatement? initializer = null;
-                        BoundExpression? ex = null, step = null;
+                        BoundExpression? ex = null;
+                        List<BoundExpression>? step = @for.Step is null ? null : [];
 
                         if (@for.Initializer is not null) initializer = BindStatement(@for.Initializer);
-                        if (@for.Step is not null) step = BindExpression(@for.Step);
+                        foreach (var s in @for.Step ?? []) step!.Add(BindExpression(s));
                         if (@for.Expression is not null) 
                             ex = new  BoundConversionExpression(BindExpression(@for.Expression), _typeTable.Int32);
 
@@ -308,11 +333,15 @@ namespace Best_language.src.middle
                     }
                 case UnaryExpression unary:
                     {
-                        return new BoundExpressionStatement(BindExpression(unary));
+                        return new BoundExpressionsStatement([BindExpression(unary)]);
                     }
-                case ExpressionStatement ex: 
+                case ExpressionStatements expressionStatement: 
                     {
-                        return new BoundExpressionStatement(BindExpression(ex.Right));
+                        List<BoundExpression> exs = [];
+
+                        foreach (var ex in expressionStatement.Right) exs.Add(BindExpression(ex));
+
+                        return new BoundExpressionsStatement(exs);
                     }
                 case EmptyNode:
                     return new BoundEmptyStatement();
@@ -400,12 +429,11 @@ namespace Best_language.src.middle
 
                         List<BoundExpression> @params = [];
 
-                        foreach (var param in func.Params)
+                        for (int i = 0; i < func.Params.Count; i++)
                         {
-                            var ex = BindExpression(param);
+                            var ex = BindExpression(func.Params[i], targetType: type.ParamsTypes[i]);
                             if (ex.Type is ArrayTypeSymbol st)
                             {
-                                if (ex is not BoundVariableExpression variable) throw new ArgumentException("Expected declaration");
                                 ex = new BoundUnaryExpression(_typeTable.GetPointer(st.Type), Operation.ReferenceOf, ex);
                             }
                             @params.Add(ex);
@@ -426,6 +454,14 @@ namespace Best_language.src.middle
                         else if (_scopes.TryGetFunction(variable.Name, out var type))
                         {
                             return new BoundFunctionExpression(type);
+                        }
+                        else if (_fixups.dlls.ContainsKey(variable.Name) && _prototypes.TryGetValue(variable.Name, out var type2))
+                        {
+                            return new BoundFunctionExpression(type2, true);
+                        }
+                        else if (_prototypes.TryGetValue(variable.Name, out var prototype))
+                        {
+                            return new BoundFunctionExpression(prototype);
                         }
 
                         throw new ArgumentException("Unknown function or variable");
@@ -450,6 +486,11 @@ namespace Best_language.src.middle
                 case ArrayExpression arr:
                     {
                         List<BoundExpression> expressions = [];
+
+                        if (arr.IsString)
+                        {
+                            targetType = new ArrayTypeSymbol(arr.Right.Count, _typeTable.Char);
+                        }
 
                         if (targetType is null) throw new ArgumentException("Expected type to be not null.");
 
@@ -492,7 +533,12 @@ namespace Best_language.src.middle
                         var left = BindExpression(ternary.Left);
                         var right = BindExpression(ternary.Right);
 
-                        if (left.Type is not PointerTypeSymbol && right.Type is not PointerTypeSymbol)
+                        if (left.Type is ArrayTypeSymbol || right.Type is ArrayTypeSymbol)
+                        {
+                            left = left.Type is not ArrayTypeSymbol arr1 ? left : BindConversion(left, _typeTable.GetPointer(arr1.Type));
+                            right = right.Type is not ArrayTypeSymbol arr2 ? right : BindConversion(right, _typeTable.GetPointer(arr2.Type));
+                        }
+                        else if (left.Type is not PointerTypeSymbol && right.Type is not PointerTypeSymbol)
                         {
                             var type = GetCommonArithmeticType(left.Type, right.Type);
                             left = BindConversion(left, type);

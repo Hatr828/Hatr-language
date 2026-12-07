@@ -6,13 +6,9 @@ namespace Best_language.src.back.Encoders
     public partial class X64Encoder
     {
         private List<byte> _code = [];
-        private readonly Dictionary<string, string> _dlls = new()
-        {
-            ["GetStdHandle"] = "kernel32.dll",
-            ["ExitProcess"] = "kernel32.dll",
-        };
         private List<X64Label> _labelFixups = [];
         private List<X64Label> _callFixups = [];
+
         private Dictionary<string, int> _labels = [];
 
         private Fixups _fixups = new();
@@ -21,6 +17,8 @@ namespace Best_language.src.back.Encoders
         {
             _code = [];
             _labels = [];
+            _callFixups = [];
+            _labelFixups = [];
             _fixups = fixups;
 
         outer: foreach (var instruction in instructions)
@@ -190,7 +188,7 @@ namespace Best_language.src.back.Encoders
         {
             List<byte> bytes = new();
 
-            (int Offset, int Size, string Name)? importFixup = null;
+            (int Offset, int Size, string Name, bool isDll)? importFixup = null;
             (int Offset, string Name)? dataFixup = null;
             (int Offset, string Name)? callFixup = null;
 
@@ -276,10 +274,16 @@ namespace Best_language.src.back.Encoders
 
                 var rm = GetOperand(form, operands, X64OperandRole.ModRmRm);
 
-                if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name && rm.Flag)
+                if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name && rm.Additional is X64Additional.FunctionAsNumber)
                 {
                     bytes.Add((byte)(((regField & 7) << 3) | 0x05));
                     callFixup = (bytes.Count, name);
+                    EncodeInteger(bytes, 0, 4);
+                }
+                else if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name3 && rm.Additional is X64Additional.ImportAsNumber)
+                {
+                    bytes.Add((byte)(((regField & 7) << 3) | 0x05));
+                    importFixup = (bytes.Count, 4, name3, true);
                     EncodeInteger(bytes, 0, 4);
                 }
                 else if (rm.Kind is X64ValueKind.Memory && rm.Name is { } name2)
@@ -303,7 +307,7 @@ namespace Best_language.src.back.Encoders
 
                     if (importFixup is not null) throw new ArgumentException();
 
-                    importFixup = (bytes.Count, width, operand.Name!);
+                    importFixup = (bytes.Count, width, operand.Name!, false);
                     EncodeInteger(bytes, 0, width);
                 }
             }
@@ -313,8 +317,16 @@ namespace Best_language.src.back.Encoders
 
             _code.AddRange(bytes);
 
-            if (importFixup is { } iFixup)
+            if (importFixup is { } idFixup && idFixup.isDll)
+            {
+                if (!_fixups.dlls.TryGetValue(idFixup.Name, out var dll)) throw new ArgumentException($"unknown import: {idFixup.Name}");
+
+                _fixups.importFixups.Add(new(start + idFixup.Offset, dll, idFixup.Name));
+            }
+
+            if (importFixup is { } iFixup && !iFixup.isDll)
                 _labelFixups.Add(new(iFixup.Size, start + iFixup.Offset, nextInstruction, iFixup.Name));
+
             if (dataFixup is { } dFixup)
                 _fixups.dataFixups.Add(new(4, start + dFixup.Offset, nextInstruction, dFixup.Name));
             if (callFixup is { } cFixup)
@@ -352,7 +364,7 @@ namespace Best_language.src.back.Encoders
         }
         public void EncodeImportCall(X64Operand operand)
         {
-            if (!_dlls.TryGetValue(operand.Name!, out string? dll)) throw new ArgumentException($"unknown import: {operand.Name!}");
+            if (!_fixups.dlls.TryGetValue(operand.Name!, out var dll)) throw new ArgumentException($"unknown import: {operand.Name!}");
 
             _code.Add(0xFF);
             _code.Add(0x15);

@@ -111,6 +111,9 @@ namespace Best_language.src.middle
             [(Operation.Plus, typeof(IntegerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerArithmetic,
             [(Operation.Minus, typeof(ArrayTypeSymbol), typeof(IntegerTypeSymbol))] = BinaryRule.PointerArithmetic,
             [(Operation.Minus, typeof(ArrayTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerArithmetic,
+
+            [(Operation.Minus, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerArithmetic,
+            [(Operation.Minus, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerArithmetic,
             //
 
             // PointerComparison
@@ -382,22 +385,67 @@ namespace Best_language.src.middle
             _ => false,
         };
 
-        private TypeSymbol ResolveType(TypeSymbol type)
+        private TypeSymbol ResolveType(TypeSymbol type, TypeSymbol? parentType = null, bool isTypeDeclaration = false)
         {
+            if (type is FunctionTypeSymbol f)
+            {
+                f.ReturnType = ResolveType(f.ReturnType);
+                for (int i = 0; i < f.ParamsTypes.Count; i++) f.ParamsTypes[i] = ResolveType(f.ParamsTypes[i]);
+                return f;
+            }
+            
             if (type is PointerTypeSymbol pointer)
-                return _typeTable.GetPointer(ResolveType(pointer.ElementType));
+                return _typeTable.GetPointer(ResolveType(pointer.ElementType, pointer));
 
             else if (type is ArrayTypeSymbol arr)
-                return new ArrayTypeSymbol(arr.Size, ResolveType(arr.Type));
+                return new ArrayTypeSymbol(arr.Size, ResolveType(arr.Type, arr));
 
             if (type is StructTypeSymbol @struct)
             {
-                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType;
-                else if (@struct.Fields.Count > 0)
+                if (isTypeDeclaration)
                 {
-                    if (!_scopes.TryAddStruct(@struct)) throw new ArgumentException("");
+                    if (@struct.Fields.Count > 0)
+                    {
+                        bool exists = false;
 
-                    foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type);
+                        if (_scopes.TryGetStruct(@struct.Name, out var @struct1))
+                        {
+                            if (@struct1 is not null)
+                            {
+                                exists = true;
+                                if (@struct1.Fields.Count != 0) throw new ArgumentException("Struct with same name already exist");
+                            }
+                        }
+                        else _scopes.TryAddStruct(@struct);
+
+                        foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type, item);
+
+                        var size = GetSizeForStruct(@struct.Fields, out int alignment);
+                        @struct.Size = size;
+                        @struct.Alignment = alignment;
+
+                        if (exists) _scopes.UpdateStruct(@struct);
+
+                        return @struct;
+                    }
+                    if (_scopes.TryAddStruct(@struct)) return @struct;
+
+                    else throw new ArgumentException($"struct with name: {@struct.Name} already exist");
+                }
+
+                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType;
+
+                if (parentType is PointerTypeSymbol)
+                {
+                    _scopes.TryAddStruct(@struct);
+                    return @struct;
+                }
+
+                if (@struct.Fields.Count > 0)
+                {
+                    _scopes.TryAddStruct(@struct);
+
+                    foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type, item);
 
                     var size = GetSizeForStruct(@struct.Fields, out int alignment);
                     @struct.Size = size;
@@ -405,16 +453,53 @@ namespace Best_language.src.middle
 
                     return @struct;
                 }
-                else throw new ArgumentException($"Unknown struct name: {@struct.Name}");
+
+                throw new ArgumentException($"Unknown struct name: {@struct.Name}");
             }
             else if(type is UnionTypeSymbol union)
             {
-                if (_scopes.TryGetUnion(union.Name, out var unionType)) return unionType;
-                else if (union.Fields.Count > 0)
+                if (isTypeDeclaration)
                 {
-                    if (!_scopes.TryAddUnion(union)) throw new ArgumentException("");
+                    bool exists = false;
 
-                    foreach (var item in union.Fields) item.Type = ResolveType(item.Type);
+                    if (union.Fields.Count > 0)
+                    {
+                        if (_scopes.TryGetUnion(union.Name, out var union1))
+                        {
+                            if (union1 is not null)
+                            {
+                                if (union1.Fields.Count != 0) throw new ArgumentException("Union with same name already exist");
+                                exists = true;
+                            }
+                        }
+                        else _scopes.TryAddUnion(union);
+
+                        foreach (var item in union.Fields) item.Type = ResolveType(item.Type, item);
+
+                        var size = GetSizeForUnion(union.Fields, out int alignment);
+                        union.Size = size;
+                        union.Alignment = alignment;
+
+                        if (exists) _scopes.UpdateUnion(union);
+
+                        return union;
+                    }
+                    if (_scopes.TryAddUnion(union)) return union;
+                }
+
+                if (_scopes.TryGetUnion(union.Name, out var unionType)) return unionType;
+
+                if (parentType is PointerTypeSymbol)
+                {
+                    _scopes.TryAddUnion(union);
+                    return union;
+                }
+
+                if (union.Fields.Count > 0)
+                {
+                    _scopes.TryAddUnion(union);
+
+                    foreach (var item in union.Fields) item.Type = ResolveType(item.Type, item);
 
                     var size = GetSizeForUnion(union.Fields, out int alignment);
                     union.Size = size;
@@ -422,7 +507,8 @@ namespace Best_language.src.middle
 
                     return union;
                 }
-                else throw new ArgumentException($"Unknown union name: {union.Name}");
+
+                throw new ArgumentException($"Unknown union name: {union.Name}");
             }
             else if (type is EnumTypeSymbol @enum)
             {

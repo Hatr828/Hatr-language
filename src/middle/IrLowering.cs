@@ -21,16 +21,16 @@ namespace Best_language.src.middle
         private IrValue NewIrValue(TypeSymbol type) => new(_nextId++, type);
         private string NewLabelName(string name) => $"{name}_{_nextLebelId++}";
 
-        public (IrProgram, Fixups) Lower(BoundProgram mainNode, TypeTable typeTable, List<BoundVariableDeclaration> globals)
+        public IrProgram Lower(BoundProgram mainNode, TypeTable typeTable, Fixups fixup)
         {
             _typeTable = typeTable;
-            _fixups = new();
+            _fixups = fixup;
 
-            foreach (var global in  globals) LowerGlobal(global);
+            foreach (var global in  _fixups.globalVariables_BoundTree) LowerGlobal(global);
 
             foreach (var st in mainNode.Statements) LowerNode(st);
 
-            return (_currentProgram, _fixups);
+            return _currentProgram;
         }
 
         public void LowerGlobal(BoundVariableDeclaration variable)
@@ -155,9 +155,9 @@ namespace Best_language.src.middle
                     Emit(new IrLabel("user_" + @goto.Id)); return;
                 case BoundGotoStatement @goto:
                     Emit(new IrJump("user_" + @goto.ToId)); return;
-                case BoundExpressionStatement ex:
+                case BoundExpressionsStatement exs:
                     {
-                        LowerExpression(ex.Expression);
+                        foreach (var ex in exs.Expressions) LowerExpression(ex);
                         return;
                     }
                 case BoundEmptyStatement:
@@ -235,7 +235,7 @@ namespace Best_language.src.middle
                 case BoundFunctionExpression function:
                     {
                         var res = NewIrValue(_typeTable.GetPointer(function.Type));
-                        Emit(new IrLoadFunc(function.FuncType.Name, res));
+                        Emit(new IrLoadFunc(function.FuncType.Name, res, function.IsImport));
                         return res;
                     }
                 case BoundMemberAccessExpression memberAccess:
@@ -496,7 +496,8 @@ namespace Best_language.src.middle
                 LowerNode(statement);
 
             Emit(new IrLabel(stepForLabel));
-            if (@for.Step is not null) LowerExpression(@for.Step);
+
+            foreach (var step in @for.Step ?? []) LowerExpression(step);
 
             _continues.Pop();
             _breaks.Pop();

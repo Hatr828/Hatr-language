@@ -74,6 +74,16 @@ namespace Best_language.src.front
                 {
                     string num = GetNumber();
                     res.Add(new Token(TokenKind.Number, num));
+
+                    if (_literalsEndings.TryGetValue(_code[_idx].ToString(), out var token3) && token3 is TokenKind.X or TokenKind.B)
+                    {
+                        res.Add(new Token(token3));
+                        _idx++;
+
+                        ReadOnlySpan<char> hex = GetHex();
+                        res.Add(new Token(TokenKind.Number, hex.ToString()));
+                    }
+
                     ReadOnlySpan<char> word2 = GetSecondWordWithoutChangingIdx(out int idx);
 
                     if (_literalsEndings.TryGetValue(word2.ToString(), out var token2))
@@ -151,6 +161,17 @@ namespace Best_language.src.front
         {
             int startIdx = _idx;
             while (_idx < _code.Length && _code[_idx] is >= '0' and <= '9')
+            {
+                _idx++;
+            }
+
+            return _code[startIdx.._idx];
+        }
+
+        public string GetHex()
+        {
+            int startIdx = _idx;
+            while (_idx < _code.Length && (_code[_idx] is >= '0' and <= '9' || _code[_idx] is >= 'A' and <= 'F' || _code[_idx] is >= 'a' and <= 'f'))
             {
                 _idx++;
             }

@@ -95,7 +95,7 @@ namespace Best_language.src.middle
                 case BoundFunctionExpression function:
                     {
                         var res = NewIrValue(_typeTable.GetPointer(function.Type));
-                        Emit(new IrLoadFunc(function.FuncType.Name, res));
+                        Emit(new IrLoadFunc(function.FuncType.Name, res, function.IsImport));
                         return (res, 0);
                     }
 
@@ -255,7 +255,7 @@ namespace Best_language.src.middle
                 ulong val;
 
                 if (operand is BoundNumberExpression num) val = num.Value;
-                else if (operand is BoundDoubleExpression dp) val = (ulong)dp.Value;
+                else if (operand is BoundDoubleExpression dp) val = (ulong)(long)dp.Value;
                 else throw new ArgumentException("");
 
                 return new BoundNumberExpression(integer, val);

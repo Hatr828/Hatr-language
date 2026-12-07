@@ -31,6 +31,20 @@ namespace Best_language.src.front
             return true;
         }
 
+        public bool CheckKindContinuous(TokenKind continuous, params TokenKind[] kinds)
+        {
+            int idx = _idx;
+
+            while (_tokens[idx].kind == continuous) idx++;
+
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                if (_tokens[idx + i].kind != kinds[i]) return false;
+            }
+
+            return true;
+        }
+
         public bool Consume(params TokenKind[] kinds)
         {
             for (int i = 0; i < kinds.Length; i++)
@@ -196,6 +210,9 @@ namespace Best_language.src.front
             Operation.GreaterThan => new(left.Value > right.Value ? 1UL : 0UL, typeTable.Int32),
             Operation.GreaterThanOrEqual => new(left.Value >= right.Value ? 1UL : 0UL, typeTable.Int32),
 
+            Operation.And => new(left.Value != 0 && right.Value != 0 ? 1UL : 0UL, typeTable.Int32),
+            Operation.Or => new(left.Value != 0 || right.Value != 0 ? 1UL : 0UL, typeTable.Int32),
+
             _ => throw new ArgumentException($"Unexpected unary operation: {op}")
         };
         private static Expression CombineBinary(Operation op, DoubleExpression left, NumberExpression right) => op switch
@@ -310,24 +327,43 @@ namespace Best_language.src.front
             [[TokenKind.Double, TokenKind.Long]] = typeTable.Double,
 
         };
-        private (TypeSymbol type, bool isConst, bool isStatic) ParseType()
+
+        private (bool isConst, bool isRegister, bool isVolatile) GetFlags()
+        {
+            bool isRegister, isConst, isVolatile;
+
+            isRegister = Consume(TokenKind.Register);
+            isConst = Consume(TokenKind.Const);
+            isVolatile = Consume(TokenKind.Volatile);
+
+            if (!isRegister) isRegister = Consume(TokenKind.Register);
+            if (!isConst) isConst = Consume(TokenKind.Const);
+            if (!isVolatile) isVolatile = Consume(TokenKind.Volatile);
+
+            if (!isRegister) isRegister = Consume(TokenKind.Register);
+            if (!isConst) isConst = Consume(TokenKind.Const);
+            if (!isVolatile) isVolatile = Consume(TokenKind.Volatile);
+
+            return (isRegister, isConst, isVolatile);
+        }
+
+        private (TypeSymbol type, bool isConst, bool isStatic, bool isTypedef) ParseType()
         {
             List<TokenKind> tmp = [];
 
             bool isStatic = Consume(TokenKind.Static);
-            bool isConst = Consume(TokenKind.Const);
-            bool isVolatile = Consume(TokenKind.Volatile);
+            var (isRegister, isConst, isVolatile) = GetFlags();
 
             while (_tokens[_idx].kind is >= TokenKind.Int and <= TokenKind.UnSigned)
             {
                 tmp.Add(_tokens[_idx++].kind); 
             }
-            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst, isStatic);
+            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst, isStatic, false);
 
             if (tmp.Count == 0 && _tokens[_idx].kind is TokenKind.Indent && _scopes.TryGetTypedef(_tokens[_idx].val!, out var type))
             {
                 _idx++;
-                return (type, isConst, isStatic);
+                return (type, isConst, isStatic, true);
             }
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
@@ -337,7 +373,7 @@ namespace Best_language.src.front
             else if (res == typeTable.Struct) res = ParseStruct();
             else if (res == typeTable.Union) res = ParseUnion();
 
-            return (res, isConst, isStatic);
+            return (res, isConst, isStatic, false);
         }
 
         private (TypeSymbol?, bool) GetTypeSymbol()
@@ -351,6 +387,7 @@ namespace Best_language.src.front
             if (CheckKind(TokenKind.Indent) && _scopes.TryGetVariable(_tokens[_idx].val!, out var kind) && kind is NameKind.TypeDef)
             {
                 _scopes.TryGetTypedef(_tokens[_idx++].val!, out res);
+                isUserType = true;
             }
             else
             {
