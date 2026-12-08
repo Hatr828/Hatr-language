@@ -327,7 +327,7 @@ namespace Best_language.src.back.Generators
                             var size = GetX64Size(type);
                             bool isFloat = type is FloatTypeSymbol;
 
-                            var reg = isFloat ? X64Register.xmm0 : GetRegister(size);
+                            var reg = isFloat ? X64Register.xmm0 : GetRegisterSame(size);
                             var opcode = isFloat ? (size == X64Size.dword ? X64Opcode.movss : X64Opcode.movsd) : X64Opcode.mov;
 
                             LoadValue(store.Right, reg);
@@ -441,6 +441,11 @@ namespace Best_language.src.back.Generators
                     case IrLabel label:
                         {
                             Emit(new(X64Opcode.label, X64Operand.Label($"{label.Name}")));
+                            break;
+                        }
+                    case IrJumpImport jump:
+                        {
+                            Emit(new(X64Opcode.jmp, X64Operand.RipRelative(X64Size.qword, jump.Target, X64Additional.ImportAsNumber)));
                             break;
                         }
                     case IrJump jump:

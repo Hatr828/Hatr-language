@@ -101,6 +101,12 @@ namespace Best_language.src.middle
 
         public override string ToString() => $"{GetType().Name}: {Target}";
     }
+    public class IrJumpImport(string target) : IrInstruction
+    {
+        public string Target { get; } = target;
+
+        public override string ToString() => $"{GetType().Name}: {Target}";
+    }
     public class IrBinary(Operation op, IrValue left, IrValue right, IrValue result) : IrInstruction
     {
         public Operation Op { get; } = op;

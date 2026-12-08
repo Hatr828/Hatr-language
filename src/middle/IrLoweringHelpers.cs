@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.IsolatedStorage;
 using System.Net;
+using System.Reflection.Emit;
 
 namespace Best_language.src.middle
 {
@@ -99,6 +100,15 @@ namespace Best_language.src.middle
                         return (res, 0);
                     }
 
+                case BoundArrExpression arr:
+                    {
+                        var res = LowerExpression(arr);
+                        var address = NewIrValue(_typeTable.GetPointer(arr.Type));
+
+                        Emit(new IrUnary(Operation.ReferenceOf, res, address));
+                        return (address, 0);
+                    }
+
                 case BoundMemberAccessExpression member:
                     {
                         var (baseAddress, offset) = LowerAddress(member.Target);
@@ -138,38 +148,64 @@ namespace Best_language.src.middle
             }
         }
 
-        private (string name, int offset) LowerGLobalAddress(BoundExpression expression)
+        private (string name, int offset, DataFixupKind? kind) LowerGLobalAddress(BoundExpression expression)
         {
             switch (expression)
             {
                 case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
                     {
-                        return (variable.Variable.Name, 0);
+                        return (variable.Variable.Name, 0, DataFixupKind.Data);
                     }
                 case BoundUnaryExpression { Op: Operation.Dereference } unary:
                     {
                         return LowerGLobalExpression(unary.Right)!;
                     }
 
+                case BoundArrExpression arr:
+                    {
+                        var name = NewLabelName("__compiler_arr");
+                        var data = new byte[TypeTable.GetTypeSize(arr.Type)];
+                        var global = new IrGlobal(name, arr.Type, data);
+
+                        _fixups.globalVariables.Add(name, global);
+                        WriteGlobalInitializer(arr, arr.Type, data, 0, global);
+
+                        return (name, 0, DataFixupKind.Data);
+                    }
+                case BoundFunctionExpression func:
+                    {   
+                        if (func.IsImport)
+                        {
+                            var name = NewLabelName("__compiler_data");
+                            Emit(new IrLabel(name));
+
+                            Emit(new IrJumpImport(func.FuncType.Name));
+
+                            return (name, 0, DataFixupKind.Function);
+                        }
+
+                        return (func.FuncType.Name, 0, DataFixupKind.Function);
+                    }
+
                 case BoundMemberAccessExpression member:
                     {
-                        var (name, offset) = LowerGLobalAddress(member.Target);
-                        return (name, offset + member.Field.Offset);
+                        var (name, offset, kind) = LowerGLobalAddress(member.Target);
+                        return (name, offset + member.Field.Offset, kind);
                     }
                 case BoundArrayAccessExpression arrayAccess:
                     {
-                        var (name, baseOffset) = LowerGLobalExpression(arrayAccess.Target);
+                        var (name, baseOffset, kind) = LowerGLobalExpression(arrayAccess.Target);
 
                         if (arrayAccess.Idx is not BoundNumberExpression idx) throw new ArgumentException("Index in [] should be constant.");
 
-                        return (name, baseOffset + (int)idx.Value * TypeTable.GetTypeSize(arrayAccess.Type))!;
+                        return (name, baseOffset + (int)idx.Value * TypeTable.GetTypeSize(arrayAccess.Type), kind)!;
                     }
 
                 default: throw new InvalidOperationException($"Cannot lower {expression}");
             }
         }
 
-        private (string? name, int offset) LowerGLobalExpression(BoundExpression expression)
+        private (string? name, int offset, DataFixupKind? kind) LowerGLobalExpression(BoundExpression expression)
         {
             if (expression.Type is ArrayTypeSymbol) return LowerGLobalAddress(expression);
 
@@ -181,17 +217,17 @@ namespace Best_language.src.middle
                     }
                 case BoundNumberExpression when expression.Type is PointerTypeSymbol:
                     {
-                        return (null, 0);
+                        return (null, 0, null);
                     }
                 case BoundConversionExpression conversion when conversion.Type is PointerTypeSymbol:
                     {
                         var operand = conversion.Expression;
 
-                        if (operand.Type is ArrayTypeSymbol) return LowerGLobalAddress(operand);
+                        if (operand.Type is ArrayTypeSymbol or FunctionTypeSymbol) return LowerGLobalAddress(operand);
 
-                        if(operand.Type is PointerTypeSymbol) return LowerGLobalExpression(operand);
+                        if (operand.Type is PointerTypeSymbol) return LowerGLobalExpression(operand);
 
-                        if (FoldConversion(operand) is BoundNumberExpression) return (null, 0);
+                        if (FoldConversion(operand) is BoundNumberExpression) return (null, 0, null);
 
                         throw new NotSupportedException("");
                     }
@@ -215,9 +251,9 @@ namespace Best_language.src.middle
 
                         int offset = (int)idx.Value * TypeTable.GetTypeSize(type);
 
-                        var (name, res) = LowerGLobalExpression(pointer);
+                        var (name, res, kind) = LowerGLobalExpression(pointer);
 
-                        return (name, binary.Op == Operation.Minus ? res - offset : res + offset);
+                        return (name, binary.Op == Operation.Minus ? res - offset : res + offset, kind);
                     }
             }
 
@@ -258,7 +294,7 @@ namespace Best_language.src.middle
                 else if (operand is BoundDoubleExpression dp) val = (ulong)(long)dp.Value;
                 else throw new ArgumentException("");
 
-                return new BoundNumberExpression(integer, val);
+                return new BoundNumberExpression(val, integer);
             }
 
             throw new ArgumentException("Unsupported static numeric conversion");
@@ -270,9 +306,13 @@ namespace Best_language.src.middle
 
             if (type is PointerTypeSymbol)
             {
-                var (target, offset) = LowerGLobalExpression(expression);
+                var (target, offset, kind) = LowerGLobalExpression(expression);
 
-                if (target is not null) _fixups.dataAddressFixups.Add((global, slotOffset, target, offset));
+                if (target is not null)
+                {
+                    if (kind is null) throw new ArgumentException();
+                    _fixups.dataAddressFixups.Add((global, slotOffset, target, offset, kind.Value));
+                }
 
                 return;
             }

@@ -9,14 +9,11 @@ namespace Best_language.src.back.Encoders
         private List<X64Label> _labelFixups = [];
         private List<X64Label> _callFixups = [];
 
-        private Dictionary<string, int> _labels = [];
-
         private Fixups _fixups = new();
 
         public byte[] Encode(List<X64Instruction> instructions, Fixups fixups)
         {
             _code = [];
-            _labels = [];
             _callFixups = [];
             _labelFixups = [];
             _fixups = fixups;
@@ -44,7 +41,7 @@ namespace Best_language.src.back.Encoders
 
             foreach (var fixup in _labelFixups)
             {
-                if (!_labels.TryGetValue(fixup.Name, out int target)) throw new ArgumentException("");
+                if (!_fixups.labels.TryGetValue(fixup.Name, out int target)) throw new ArgumentException("");
 
                 int displacement = checked(target - fixup.NextInstruction);
 
@@ -53,7 +50,7 @@ namespace Best_language.src.back.Encoders
 
             foreach (var fixup in _callFixups)
             {
-                if (!_labels.TryGetValue(fixup.Name, out int target)) throw new ArgumentException("");
+                if (!_fixups.labels.TryGetValue(fixup.Name, out int target)) throw new ArgumentException("");
 
                 int displacement = checked(target - fixup.NextInstruction);
 
@@ -67,7 +64,7 @@ namespace Best_language.src.back.Encoders
         {
             string name = operand.Name!;
 
-            _labels[name] = _code.Count;
+            _fixups.labels[name] = _code.Count;
         }
         public bool TryMatch(X64Form form, X64Operand[] operands, out int size)
         {

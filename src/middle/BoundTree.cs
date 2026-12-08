@@ -1,4 +1,6 @@
+using Best_language.src.back.Instructions;
 using Best_language.src.front;
+using Microsoft.Extensions.FileProviders;
 using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
@@ -12,7 +14,8 @@ namespace Best_language.src.middle
     {
         private readonly BoundScopes _scopes = new();
         private Stack<BoundSwitchDeclaration> _switches = [];
-        private  Dictionary<string, int> _gotoLabels = [];
+        private Dictionary<string, int> _gotoLabels = [];
+        private FunctionTypeSymbol _currentFunction;
         private TypeTable _typeTable = null!;
         private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
         private Fixups _fixups = new();
@@ -255,6 +258,7 @@ namespace Best_language.src.middle
                 case FuncDeclaration func:
                     {
                         ResolveType(func.Type);
+                        _currentFunction = func.Type;
 
                         if (!_scopes.TryAddFunction(func.Type.Name, func.Type)) throw new ArgumentException("Function already exist"); 
 
@@ -318,10 +322,11 @@ namespace Best_language.src.middle
                     }
                 case ReturnStatement st:
                     {
-                        if (st.Expression is not null)
-                            return new BoundReturnStatement(BindExpression(st.Expression));
-                        else
+                        if (st.Expression is null)
                             return new BoundReturnStatement();
+
+                        var val = BindExpression(st.Expression, targetType: _currentFunction.ReturnType);
+                        return new BoundReturnStatement(BindConversion(val, _currentFunction.ReturnType));
                     }
                 case BreakStatement:
                     {
@@ -354,18 +359,18 @@ namespace Best_language.src.middle
             switch (expression)
             {
                 case NumberExpression number:
-                    return new BoundNumberExpression(number.Type, number.Value);
+                    return new BoundNumberExpression(number.Value, number.Type);
                 case DoubleExpression @double:
                     return new BoundDoubleExpression(@double.Type, @double.Value);
                 case SizeofExpression @sizeof:
                     {
                         var right = BindExpression(@sizeof.Right);
-                        return new BoundNumberExpression(_typeTable.Int32, (ulong)TypeTable.GetTypeSize(right.Type));
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(right.Type), _typeTable.Int32);
                     }
                 case SizeofTypeExpression @sizeof:
                     {
                         var type = ResolveType(@sizeof.Type);
-                        return new BoundNumberExpression(_typeTable.Int32, (ulong)TypeTable.GetTypeSize(type));
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(type), _typeTable.Int32);
                     }
                 case CastExpression cast:
                     {
@@ -381,18 +386,22 @@ namespace Best_language.src.middle
 
                         var target = BindExpression(member.Target);
 
+                        if (target.Type is ArrayTypeSymbol arr)
+                        {
+                            target = new BoundArrayAccessExpression(target, new BoundNumberExpression(0, _typeTable.Int32), arr.Type);
+                        }
+
                         if (target.Type is StructTypeSymbol structType)
                         {
+                            if (!TryGetStructField(structType.Name, member.Name, out var field)) throw new ArgumentException("Unknown member or struct");
 
-                            if (!TryGetOffsetAndTypeStruct(structType.Name, member.Name, out var offset, out var type)) throw new ArgumentException("Unknown member or struct");
-
-                            return new BoundMemberAccessExpression(target, new(member.Name, type, offset));
+                            return new BoundMemberAccessExpression(target, new(field.Name, field.Type, field.Offset));
                         }
                         else if (target.Type is UnionTypeSymbol unionType)
                         {
-                            if (!TryGetOffsetAndTypeUnion(unionType.Name, member.Name, out var type)) throw new ArgumentException("Unknown member or union");
+                            if (!TryGetUnionField(unionType.Name, member.Name, out var field)) throw new ArgumentException("Unknown member or union");
 
-                            return new BoundMemberAccessExpression(target, new(member.Name, type, 0));
+                            return new BoundMemberAccessExpression(target, new(field.Name, field.Type, field.Offset));
                         }
                         throw new ArgumentException("Expected struct or union");
                     }
@@ -443,7 +452,6 @@ namespace Best_language.src.middle
                     }
                 case VariableExpression variable:
                     {
-                        if (_scopes.TryGetEnumValue(variable.Name, out var val)) return new BoundNumberExpression(val.Item2, val.Item1);
                         if (constantOnly) throw new ArgumentException("Expected constants only");
 
 
@@ -487,7 +495,9 @@ namespace Best_language.src.middle
                     {
                         List<BoundExpression> expressions = [];
 
-                        if (arr.IsString)
+                        int InitCount = arr.Right.Count;
+
+                        if (arr.IsString && targetType is not ArrayTypeSymbol)
                         {
                             targetType = new ArrayTypeSymbol(arr.Right.Count, _typeTable.Char);
                         }
@@ -503,7 +513,7 @@ namespace Best_language.src.middle
                             _ => throw new ArgumentException("Expected @union or array type.")
                         };
 
-                        for (int i = count - 1; i > -1; i--)
+                        for (int i = arr.Right.Count - 1; i > -1; i--)
                         {
                             TypeSymbol type = targetType switch
                             {
@@ -513,15 +523,10 @@ namespace Best_language.src.middle
                                 UnionTypeSymbol union => union.Fields[i].Type,
                                 _ => throw new ArgumentException("Expected @union or array type.")
                             };
-                            if (arr.Right.Count > i)
-                            {
-                                var val = BindExpression(arr.Right[i], targetType: type);
-                                expressions.Add(BindConversion(val, type));
-                            }
-                            else
-                                expressions.Add(BindConversion(BindExpression(new NumberExpression(0, _typeTable.Int32)), type));
+                            var val = BindExpression(arr.Right[i], targetType: type);
+                            expressions.Add(BindConversion(val, type));
                         }
-                        return new BoundArrExpression(expressions, targetType);
+                        return new BoundArrExpression(expressions, targetType, count);
                     } 
                 case BoolExpression ex:
                     {

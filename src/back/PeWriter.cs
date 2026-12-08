@@ -29,7 +29,7 @@ namespace Best_language.src.back
                 out var addresses, out int directorySize, out int iatOffset, out int iatSize);
 
             bool hasImports = imports.Length != 0;
-            bool hasData = _fixups.dataFixups.Count != 0;
+            bool hasData = _fixups.globalData.Count != 0;
             bool hasReloc = _fixups.dataAddressFixups.Count != 0;
 
             ushort numberSections = 1;
@@ -65,7 +65,7 @@ namespace Best_language.src.back
             Write16(coff, 0x8664, file); // Machine
             Write16(coff + 2, numberSections, file);  // NumberOfSections
             Write16(coff + 16, optionalHeaderSize, file); // SizeOfOptionalHeader
-            Write16(coff + 18, 0x23, file); // Characteristics
+            Write16(coff + 18, (ushort)(hasReloc ? 0x22 : 0x23), file); // Characteristics
 
             //optional
             Write16(optional, 0x20B, file); // PE32+ (Magic)
@@ -117,7 +117,7 @@ namespace Best_language.src.back
 
             if (hasData)
             {
-                WriteSection(file, nextSection, ".data", _fixups.dataFixups.Count, dataRva, dataRawSize, dataFileOffset, 0xC0000040);
+                WriteSection(file, nextSection, ".data", _fixups.globalData.Count, dataRva, dataRawSize, dataFileOffset, 0xC0000040);
                 _fixups.globalData.CopyTo(file, dataFileOffset);
                 nextSection += 40;
 
@@ -136,7 +136,7 @@ namespace Best_language.src.back
             code.CopyTo(file, headerSize);
             imports.CopyTo(file, importFileOffset);
 
-            foreach (PeImport fixup in _fixups.importFixups)
+            foreach (var fixup in _fixups.importFixups)
             {
                 uint targetRva = addresses[fixup];
                 long nextInstructionRva = (long)codeRva + fixup.Offset + 4;
@@ -161,11 +161,15 @@ namespace Best_language.src.back
         {
             var slotRvas = new SortedSet<int>();
 
-            foreach (var (source, slotOffset, target, offset) in _fixups.dataAddressFixups)
+            foreach (var (source, slotOffset, target, offset, kind) in _fixups.dataAddressFixups)
             {
                 int idx = slotOffset + _fixups.dataOffsets[source.Name];
                 int slotRva = dataRva + idx;
-                int targetRva = dataRva + _fixups.dataOffsets[target];
+
+                int targetRva = int.MinValue;  
+                
+                if (kind is DataFixupKind.Data) targetRva = dataRva + _fixups.dataOffsets[target];
+                else if (kind is DataFixupKind.Function) targetRva = codeRva + _fixups.labels[target];
 
                 if (!slotRvas.Add(slotRva)) throw new ArgumentException("");
 
@@ -291,7 +295,7 @@ namespace Best_language.src.back
                 }
             }
 
-            foreach (PeImport fixup in fixups)
+            foreach (var fixup in fixups)
             {
                 var key = (fixup.DLL.ToUpperInvariant(), fixup.Name);
                 addresses[fixup] = symbols[key];

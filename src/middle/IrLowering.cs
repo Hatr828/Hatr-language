@@ -54,13 +54,7 @@ namespace Best_language.src.middle
                 case BoundVariablesDeclaration variables:
                     foreach (var variable in variables.Variables) LowerNode(variable);
                     return;
-                case BoundVariableDeclaration variable when variable.Variable.Type is ArrayTypeSymbol arrayType && variable.Initializer is BoundArrExpression initializer:
-                    {
-                        var array = LowerExpression(initializer);
-                        _variables.Add(variable.Variable, array);
-                        return;
-                    }
-                case BoundVariableDeclaration variable when variable.Variable.Type is ArrayTypeSymbol arrayType && variable.Initializer is BoundArrExpression initializer:
+                case BoundVariableDeclaration variable when variable.Variable.Type is (ArrayTypeSymbol or StructTypeSymbol) && variable.Initializer is BoundArrExpression initializer:
                     {
                         var array = LowerExpression(initializer);
                         _variables.Add(variable.Variable, array);
@@ -74,7 +68,7 @@ namespace Best_language.src.middle
                             return;
                         }
 
-                        var value = LowerExpression(variable.Initializer!);
+                        var value = LowerExpression(variable.Initializer);
                         var res = EmitCopy(value);
                         _variables.Add(variable.Variable, res);
                         return;
@@ -364,6 +358,24 @@ namespace Best_language.src.middle
 
                         return result;
                     }
+                case BoundArrExpression st when st.Type is ArrayTypeSymbol { Type: ArrayTypeSymbol innerType }:
+                    {
+                        var arr = NewIrValue(st.Type);
+                        var arrAddress = NewIrValue(_typeTable.GetPointer(st.Type));
+                        Emit(new IrUnary(Operation.ReferenceOf, arr, arrAddress));
+
+                        int innerSize = TypeTable.GetTypeSize(innerType);
+
+                        for (int i = 0; i < st.Right.Count; i++)
+                        {
+                            var (innerAddress, innerOffset) = LowerAddress(st.Right[i]);
+
+                            int innerIdx = st.Right.Count - 1 - i;
+
+                            Emit(new IrCopyAggregate(arrAddress, innerIdx * innerSize, innerAddress, innerOffset, innerSize));
+                        }
+                        return arr;
+                    }
                 case BoundArrExpression st:
                     {
                         List<IrValue> Irs = [];
@@ -371,6 +383,10 @@ namespace Best_language.src.middle
                         foreach (var element in st.Right) Irs.Add(LowerExpression(element));
 
                         return EmitConstant(Irs, st.Type);
+                    }
+                case BoundConversionExpression { Expression.Type: ArrayTypeSymbol, Type: PointerTypeSymbol } conversion:
+                    {
+                        return LowerExpression(new BoundUnaryExpression(conversion.Type, Operation.ReferenceOf, conversion.Expression));
                     }
                 case BoundConversionExpression conversion:
                     {

@@ -1,5 +1,6 @@
 ﻿using Best_language.src.back.Instructions;
 using System.Text;
+using System.Xml.Linq;
 
 namespace Best_language.src.back.Printers
 {
@@ -25,6 +26,10 @@ namespace Best_language.src.back.Printers
                         sb.AppendLine($"    {X64Opcode.lea} " +
                             $"{GetStringFromOperand(instruction.Operands[0])}," +
                             $" [rel {name}]");
+                        break;
+
+                    case X64Opcode.jmp when instruction.Operands[0].Additional is X64Additional.ImportAsNumber:
+                        sb.AppendLine($"    {X64Opcode.jmp} {instruction.Operands[0].Name}");
                         break;
 
                     case >= X64Opcode.cqo and <= X64Opcode.ret:

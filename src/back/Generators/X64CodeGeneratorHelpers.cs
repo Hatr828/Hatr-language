@@ -569,6 +569,7 @@ namespace Best_language.src.back.Generators
             PointerTypeSymbol => (X64Size)8,
             FunctionTypeSymbol => (X64Size)8,
             EnumTypeSymbol => (X64Size)4,
+            FieldType f => GetX64Size(f.Type),
             _ => throw new ArgumentException("")
         };
         private static X64Size GetX64Size(int slot) => slot switch

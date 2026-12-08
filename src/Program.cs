@@ -14,6 +14,10 @@ namespace Best_language.src
     {
         static void Main(string[] args)
         {
+
+            var output = new StreamWriter(Console.OpenStandardOutput(), Console.OutputEncoding, 1024 * 1024, leaveOpen: true);
+            Console.SetOut(output);
+
             string code;
 
             if (args.Length <= 0)
@@ -23,34 +27,28 @@ namespace Best_language.src
 #else
                 code = @"
 void *GetProcessHeap(void);
-void *HeapAlloc(void *heap, unsigned long flags, unsigned long long size);
-int HeapFree(void *heap, unsigned long flags, void *memory);
+
+void *(*fn)(void) = GetProcessHeap;
 
 int main(void)
 {
-    void *heap = GetProcessHeap();
-    unsigned char *memory;
+    void *heap;
 
-    if (!heap)
-        return 21;
+    if (fn == 0)
+        return 1;
 
-    memory = HeapAlloc(heap, 8, 4);
-    if (!memory)
-        return 22;
+    heap = fn();
 
-    if (memory[0] != 0)
-    {
-        HeapFree(heap, 0, memory);
-        return 23;
-    }
+    if (heap == 0)
+        return 2;
 
-    if (!HeapFree(heap, 0, memory))
-        return 24;
+    if (heap != GetProcessHeap())
+        return 3;
 
     return 0;
 }";
 
-                
+                code = GetCodeFromFile("C:\\Users\\hatr6\\Downloads\\test3.c");
 #endif
             }
             else
@@ -95,6 +93,7 @@ int main(void)
             BoundTreePrinter.Print(boundProgram);
             Console.WriteLine("\n ---- \n");
 
+            Console.Out.Flush();
             sw.Restart();
 
             IrLowering ir = new();
@@ -108,6 +107,7 @@ int main(void)
             IrPrinter.Print(irProgram);
             Console.WriteLine("\n ---- \n");
 
+            Console.Out.Flush();
             sw.Restart();
 
             X64CodeGenerator codeGen = new(irProgram);
@@ -120,6 +120,8 @@ int main(void)
             string assembly = X64Printer.GenerateAsm(instructions, fixups);
             Console.WriteLine(assembly);
 
+            Console.Out.Flush();
+
             BuildAndRun(assembly);
             Console.WriteLine("\n ---- \n");
 
@@ -131,6 +133,8 @@ int main(void)
             sw.Stop();
             Console.WriteLine($"X64Encoder done in: {sw.ElapsedTicks} ticks");
             Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
 
             var exe = PeWriter.Build(bytes, fixups);
 

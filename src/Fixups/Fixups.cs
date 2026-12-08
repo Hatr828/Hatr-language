@@ -13,14 +13,15 @@ namespace Best_language.src
         public List<BoundVariableDeclaration> globalVariables_BoundTree = [];
 
         // Ir
-        public List<(IrGlobal source, int slotOffset, string targetSymbol, int offset)> dataAddressFixups = [];
+        public List<(IrGlobal source, int slotOffset, string targetSymbol, int offset, DataFixupKind kind)> dataAddressFixups = [];
         public Dictionary<string, IrGlobal> globalVariables = [];
 
         // CodeGen
-        public readonly List<byte> globalData = [];
         public readonly Dictionary<string, int> dataOffsets = [];
 
         // Encoder 
+        public readonly List<byte> globalData = [];
+        public Dictionary<string, int> labels = [];
         public List<PeImport> importFixups = [];
         public List<X64Label> dataFixups = [];
 
@@ -41,5 +42,11 @@ namespace Best_language.src
             ["GetLastError"] = "kernel32.dll",
             ["SetFilePointerEx"] = "kernel32.dll",
         };
+    }
+
+    public enum DataFixupKind
+    {
+        Data, 
+        Function,
     }
 }

@@ -124,6 +124,20 @@ namespace Best_language.src.middle
             [(Operation.GreaterThan, typeof(PointerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
             [(Operation.GreaterThanOrEqual, typeof(PointerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
 
+            [(Operation.EqualsEquals, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.NotEquals, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.LessThan, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.LessThanOrEqual, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.GreaterThan, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.GreaterThanOrEqual, typeof(ArrayTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
+
+            [(Operation.EqualsEquals, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.NotEquals, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.LessThan, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.LessThanOrEqual, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.GreaterThan, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+            [(Operation.GreaterThanOrEqual, typeof(PointerTypeSymbol), typeof(ArrayTypeSymbol))] = BinaryRule.PointerComparison,
+
             [(Operation.EqualsEquals, typeof(IntegerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
             [(Operation.NotEquals, typeof(IntegerTypeSymbol), typeof(PointerTypeSymbol))] = BinaryRule.PointerComparison,
 
@@ -179,10 +193,12 @@ namespace Best_language.src.middle
             [(Operation.Dereference, typeof(ArrayTypeSymbol))] = UnaryRule.Dereference,
         };
 
-        private BoundBinaryExpression BindBinaryExpression(BinaryExpression binary)
+        private BoundExpression BindBinaryExpression(BinaryExpression binary)
         {
             var left = BindExpression(binary.Left);
             var right = BindExpression(binary.Right);
+
+            if (left is BoundNumberExpression l && right is BoundNumberExpression r) return CombineBinary(binary.Op, l, r);
 
             var key = (binary.Op, left.Type.GetType(), right.Type.GetType());
 
@@ -258,6 +274,8 @@ namespace Best_language.src.middle
                     return new BoundUnaryExpression(right.Type, op, right);
 
                 case UnaryRule.Arithmetic:
+                    if (op is Operation.PlusPlusRight or Operation.PlusPlusLeft or Operation.MinusMinusRight or Operation.MinusMinusLeft) return new BoundUnaryExpression(right.Type, op, right);
+
                     if (right.Type is BoolTypeSymbol || right.Type is IntegerTypeSymbol integer && (int)integer.Size < 4)
                         right = BindConversion(right, _typeTable.Int32);
 
@@ -289,10 +307,12 @@ namespace Best_language.src.middle
             }
         }
 
-        private BoundUnaryExpression BindUnaryExpression(UnaryExpression unary)
+        private BoundExpression BindUnaryExpression(UnaryExpression unary)
         {
             var right = BindExpression(unary.Right);
             var key = (unary.Op, right.Type.GetType());
+
+            if (right is BoundNumberExpression r) return CombineUnary(unary.Op, r);
 
             if (!_unaryRules.TryGetValue(key, out var val)) throw new ArgumentException($"Operator: {unary.Op} cannot be applied to type {right.Type}");
 
@@ -383,6 +403,43 @@ namespace Best_language.src.middle
             BoundUnaryExpression unary when unary.Op is Operation.Dereference => true,
 
             _ => false,
+        };
+
+        private BoundNumberExpression CombineBinary(Operation op, BoundNumberExpression left, BoundNumberExpression right) => op switch
+        {
+            Operation.Plus => new(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.Minus => new(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.Multiply => new(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.Divide => new(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.DivisionRem => new(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+
+            Operation.LeftShift => new(left.Value << (int)right.Value, left.Type),
+            Operation.RightShift => new(left.Value >> (int)right.Value, left.Type),
+
+            Operation.BitAnd => new(left.Value & right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.BitOr => new(left.Value | right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+            Operation.BitXor => new(left.Value ^ right.Value, GetCommonArithmeticType(left.Type, right.Type)),
+
+            Operation.EqualsEquals => new(left.Value == right.Value ? 1UL : 0UL, _typeTable.Int32),
+            Operation.NotEquals => new(left.Value != right.Value ? 1UL : 0UL, _typeTable.Int32),
+            Operation.LessThan => new(left.Value < right.Value ? 1UL : 0UL, _typeTable.Int32),
+            Operation.LessThanOrEqual => new(left.Value <= right.Value ? 1UL : 0UL, _typeTable.Int32),
+            Operation.GreaterThan => new(left.Value > right.Value ? 1UL : 0UL, _typeTable.Int32),
+            Operation.GreaterThanOrEqual => new(left.Value >= right.Value ? 1UL : 0UL, _typeTable.Int32),
+
+            Operation.And => new(left.Value != 0 && right.Value != 0 ? 1UL : 0UL, _typeTable.Int32),
+            Operation.Or => new(left.Value != 0 || right.Value != 0 ? 1UL : 0UL, _typeTable.Int32),
+
+            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
+        };
+
+        private static BoundNumberExpression CombineUnary(Operation op, BoundNumberExpression num) => op switch
+        {
+            Operation.Plus => new(num.Value, num.Type),
+            Operation.Minus => new(~num.Value + 1, num.Type),
+            Operation.Not => new(num.Value == 0 ? 1UL : 0UL, num.Type),
+            Operation.BitNot => new(~num.Value, num.Type),
+            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
         };
 
         private TypeSymbol ResolveType(TypeSymbol type, TypeSymbol? parentType = null, bool isTypeDeclaration = false)
@@ -527,12 +584,11 @@ namespace Best_language.src.middle
             _ => false
         };
 
-        private bool TryGetOffsetAndTypeStruct(string structName, string memberName, out int offset, out TypeSymbol type)
+        private bool TryGetStructField(string structName, string memberName, out FieldType field)
         {
             if (!_scopes.TryGetStruct(structName, out var val))
             {
-                offset = int.MinValue;
-                type = null!;
+                field = null!;
                 return false;
             }
             int i = 0;
@@ -542,20 +598,18 @@ namespace Best_language.src.middle
 
             if (i == names.Count)
             {
-                offset = int.MinValue;
-                type = null!;
+                field = null!;
                 return false;
             }
 
-            type = val.Fields[i].Type;
-            offset = val.Fields[i].Offset;
+            field = val.Fields[i];
             return true;
         }
-        private bool TryGetOffsetAndTypeUnion(string union, string memberName, out TypeSymbol type)
+        private bool TryGetUnionField(string union, string memberName, out FieldType field)
         {
             if (!_scopes.TryGetUnion(union, out var val))
             {
-                type = null!;
+                field = null!;
                 return false;
             }
             int i = 0;
@@ -565,11 +619,11 @@ namespace Best_language.src.middle
 
             if (i == names.Count)
             {
-                type = null!;
+                field = null!;
                 return false;
             }
 
-            type = val.Fields[i].Type;
+            field = val.Fields[i];
             return true;
         }
 

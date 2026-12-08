@@ -159,7 +159,7 @@ namespace Best_language.src.middle
         public int ToId { get; } = to;
         public override string PrintName => $"{GetType().Name}: {ToId}";
     }
-    public class BoundNumberExpression(TypeSymbol type, ulong value) : BoundExpression(type)
+    public class BoundNumberExpression(ulong value, TypeSymbol type) : BoundExpression(type)
     {
         public ulong Value { get; } = value;
         public override string PrintName => $"{GetType().Name}: {Value}";
@@ -169,9 +169,10 @@ namespace Best_language.src.middle
         public double Value { get; } = value;
         public override string PrintName => $"{GetType().Name}: {Value}";
     }
-    public class BoundArrExpression(List<BoundExpression> right, TypeSymbol type) : BoundExpression(type)
+    public class BoundArrExpression(List<BoundExpression> right, TypeSymbol type, int count) : BoundExpression(type)
     {
         public List<BoundExpression> Right { get; } = right;
+        public int Count { get; } = count;
         public override IEnumerable<BoundNode> Children => Right;
     }
     public class BoundConversionExpression(BoundExpression expression, TypeSymbol targetType) : BoundExpression(targetType)

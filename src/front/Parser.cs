@@ -392,8 +392,10 @@ namespace Best_language.src.front
                     {
                         string name = _tokens[_idx++].val!;
 
-                        if (_scopes.TryGetEnumMember(name, out var val))
+                        if (_scopes.TryGetVariable(name, out var kind) && kind is NameKind.Enum)
                         {
+                            if (!_scopes.TryGetEnumMember(name, out var val)) throw new ArgumentException("");
+
                             left = new NumberExpression(val.Item1, val.Item2);
                             break;
                         }
@@ -556,7 +558,11 @@ namespace Best_language.src.front
 
             if (type is StructTypeSymbol st && !isTypedef) return new StructDeclaration(st, variables.Variables);
             if (type is UnionTypeSymbol union && !isTypedef) return new UnionDeclaration(union, variables.Variables);
-            if (type is EnumTypeSymbol @enum && !isTypedef) return new EnumDeclaration(@enum, variables.Variables);
+            if (type is EnumTypeSymbol @enum && !isTypedef)
+            {
+                foreach (var (name, _) in @enum.Members) _scopes.TryAddVariable(name, NameKind.Enum);
+                return new EnumDeclaration(@enum, variables.Variables);
+            }
             return variables;
         }
 
@@ -915,7 +921,11 @@ namespace Best_language.src.front
 
             if (type is StructTypeSymbol st && typeName is null) return new StructDeclaration(st, []);
             if (type is UnionTypeSymbol union && typeName is null) return new UnionDeclaration(union, []);
-            if (type is EnumTypeSymbol @enum && typeName is null) return new EnumDeclaration(@enum, []);
+            if (type is EnumTypeSymbol @enum && typeName is null)
+            {
+                foreach (var (name, _) in @enum.Members) _scopes.TryAddVariable(name, NameKind.Enum);
+                return new EnumDeclaration(@enum, []);
+            }
             return new EmptyNode();
         }
     }
