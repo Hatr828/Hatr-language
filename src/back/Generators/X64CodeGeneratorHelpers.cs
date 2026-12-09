@@ -32,8 +32,8 @@ namespace Best_language.src.back.Generators
                     Emit(new(X64Opcode.sete, X64Operand.Reg(X64Register.al)));
 
                     Emit(new(X64Opcode.movzx,
-                         X64Operand.Reg(r),
-                         X64Operand.Reg(X64Register.al)));
+                            X64Operand.Reg(X64Register.eax),
+                            X64Operand.Reg(X64Register.al)));
                     break;
                 case Operation.PlusPlusRight:
                 case Operation.PlusPlusLeft:

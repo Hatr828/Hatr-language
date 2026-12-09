@@ -26,27 +26,20 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-void *GetProcessHeap(void);
-
-void *(*fn)(void) = GetProcessHeap;
+int bp[2] = {1, 2};
 
 int main(void)
 {
-    void *heap;
+    char c = 0;
 
-    if (fn == 0)
-        return 1;
+    if (!c)
+    {
+        return bp[1] != 2;
+    }
 
-    heap = fn();
-
-    if (heap == 0)
-        return 2;
-
-    if (heap != GetProcessHeap())
-        return 3;
-
-    return 0;
-}";
+    return 1;
+}
+";
 
                 code = GetCodeFromFile("C:\\Users\\hatr6\\Downloads\\test3.c");
 #endif
@@ -81,6 +74,7 @@ int main(void)
             AstPrinter.Print(node);
             Console.WriteLine("\n ---- \n");
 
+            Console.Out.Flush();
             sw.Restart();
 
             BoundTree boundTree = new();
@@ -140,6 +134,8 @@ int main(void)
 
             File.WriteAllBytes("program_.exe", exe);
             RunProcess("program_.exe", "");
+
+            Console.Out.Flush();
         }
 
         private static string GetCodeFromFile(string s)
@@ -205,7 +201,7 @@ int main(void)
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
 
-            if (!process.WaitForExit(5000))
+            if (!process.WaitForExit(30000))
             {
                 process.Kill(entireProcessTree: true);
                 process.WaitForExit();

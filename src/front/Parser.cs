@@ -43,8 +43,8 @@ namespace Best_language.src.front
                     case TokenKind.Const:
                     case >= TokenKind.Int and <= TokenKind.UnSigned:
                         {
-                            var (type, _, isStatic, isTypedef) = ParseType();
-                            return ParseSymbol(type, isStatic, isTypedef);
+                            var (type, flags, isDec) = ParseType();
+                            return ParseSymbol(type, flags, isDec);
                         }
                     case TokenKind.Typedef:
                         {
@@ -53,7 +53,7 @@ namespace Best_language.src.front
                     case TokenKind.Indent when _scopes.TryGetVariable(_tokens[_idx].val!, out var kind) && kind is NameKind.TypeDef:
                         {
                             _scopes.TryGetTypedef(_tokens[_idx++].val!, out var type);
-                            return ParseSymbol(type, false, true);
+                            return ParseSymbol(type);
                         }
                     case TokenKind.Switch:
                         {
@@ -318,8 +318,21 @@ namespace Best_language.src.front
                         Requires(TokenKind.LeftParen);
                         break;
                     }
-                case TokenKind.String:
+                case TokenKind.CharLiteral:
+                case TokenKind.L when _tokens[_idx + 1].kind is TokenKind.CharLiteral:
                     {
+                        bool tmp = Consume(TokenKind.L);
+
+                        left = new NumberExpression(_tokens[_idx].val![0], tmp ? typeTable.UInt16 : typeTable.Char);
+                        _idx++;
+                        break;
+                    }
+                case TokenKind.String:
+                case TokenKind.L when _tokens[_idx + 1].kind is TokenKind.String:
+                    {
+                        bool tmp = Consume(TokenKind.L);
+                        var elType = tmp ? typeTable.UInt16 : typeTable.Char;
+
                         List<string> strings = [];
 
                         while (Consume(TokenKind.String)) strings.Add(_tokens[_idx - 1].val!);
@@ -328,11 +341,11 @@ namespace Best_language.src.front
 
                         foreach (var @string in strings)
                             foreach (var c in @string)
-                                expressions.Add(new NumberExpression((byte)c, typeTable.Char));
+                                expressions.Add(new NumberExpression(c, elType));
 
-                        expressions.Add(new NumberExpression((byte)'\0', typeTable.Char));
+                        expressions.Add(new NumberExpression('\0', elType));
 
-                        return new ArrayExpression(expressions, true);
+                        return new ArrayExpression(expressions, elType);
                     }
                 case TokenKind.RightBrace:
                     {
@@ -348,7 +361,7 @@ namespace Best_language.src.front
                             else if (!CheckKind(TokenKind.LeftBrace)) throw new ArgumentException("Expected left brace or comma");
                         }
 
-                        return new ArrayExpression(expressions, false);
+                        return new ArrayExpression(expressions, null);
                     }
                 case TokenKind.Dot when _tokens[_idx + 1].kind is TokenKind.Number:
                     {
@@ -548,17 +561,17 @@ namespace Best_language.src.front
             return res;
         }
 
-        private Statement ParseSymbol(TypeSymbol type, bool isStatic, bool isTypedef = false)
+        private Statement ParseSymbol(TypeSymbol type, TypeSymbolFlags flags = TypeSymbolFlags.None, bool isDeclaration = false)
         {
-            if (CheckKindContinuous(TokenKind.Multiply, TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, isStatic);
-
-            // isStatic -- should be implemented if preprocess will be added 
+            if (CheckKindContinuous(TokenKind.Multiply, TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, flags);
 
             var variables = ParseVariables(type);
 
-            if (type is StructTypeSymbol st && !isTypedef) return new StructDeclaration(st, variables.Variables);
-            if (type is UnionTypeSymbol union && !isTypedef) return new UnionDeclaration(union, variables.Variables);
-            if (type is EnumTypeSymbol @enum && !isTypedef)
+            if ((flags & TypeSymbolFlags.Extern) != TypeSymbolFlags.None) return new VariableDeclarations([]); // should be implemented if preprocess will be added 
+
+            if (type is StructTypeSymbol st && isDeclaration) return new StructDeclaration(st, variables.Variables);
+            if (type is UnionTypeSymbol union && isDeclaration) return new UnionDeclaration(union, variables.Variables);
+            if (type is EnumTypeSymbol @enum && isDeclaration)
             {
                 foreach (var (name, _) in @enum.Members) _scopes.TryAddVariable(name, NameKind.Enum);
                 return new EnumDeclaration(@enum, variables.Variables);
@@ -577,21 +590,30 @@ namespace Best_language.src.front
                 {
                     if (Consume(TokenKind.LeftParen)) return variables;
 
-                    (type, _, _, _) = ParseType();
+                    (type, _, _) = ParseType();
                 }
 
                 List<int> arrLengths = [];
                 Expression? ex = null;
 
-                var (subType, name) = GetTypeSpecifier(type!, convertArray);
+                if (type is VariadicTypeSymbol)
+                {
+                    if (!convertArray) throw new ArgumentException("Variadic type should be only in function declaration");
 
-                if (name is null) throw new ArgumentException("Expected name");
+                    variables.Variables.Add(new VariableDeclaration(null!, type, null));
 
-                _scopes.TryAddVariable(name, NameKind.Variable);
+                    continue;
+                }
+
+                var (subType, name) = GetTypeSpecifier(type!, convertArray, optionalName: convertArray);
+
+                if (name is null && !convertArray) throw new ArgumentException("Expected name");
+
+                if (!convertArray) _scopes.TryAddVariable(name!, NameKind.Variable);
 
                 if (Consume(TokenKind.Equals)) ex = GetExpression();
 
-                variables.Variables.Add(new VariableDeclaration(name, subType, ex));
+                variables.Variables.Add(new VariableDeclaration(name!, subType, ex));
 
                 if (Consume(TokenKind.SemiColon)) return variables;
 
@@ -603,9 +625,10 @@ namespace Best_language.src.front
             return variables;
         }
 
-        private EnumTypeSymbol ParseEnum()
+        private EnumTypeSymbol ParseEnum(out bool isDeclaration)
         {
             EnumTypeSymbol @enum;
+            isDeclaration = false;
 
             if (CheckKind(TokenKind.Indent))
             {
@@ -621,6 +644,7 @@ namespace Best_language.src.front
             ulong prevIndex = 0;
             while(!Consume(TokenKind.LeftBrace))
             {
+                isDeclaration = true;
                 string name = Requires(true, TokenKind.Indent);
 
                 if (!CheckKind(TokenKind.Equals))
@@ -651,9 +675,10 @@ namespace Best_language.src.front
             return @enum;
         }
 
-        private StructTypeSymbol ParseStruct()
+        private StructTypeSymbol ParseStruct(out bool isDeclaration)
         {
             string structName;
+            isDeclaration = false;
 
             if (CheckKind(TokenKind.Indent))
             {
@@ -664,6 +689,7 @@ namespace Best_language.src.front
 
             if (CheckKind(TokenKind.RightBrace))
             {
+                isDeclaration = true;
                 var fields = ParseFields();
 
                 return new(structName, -1, -1, fields);
@@ -676,7 +702,7 @@ namespace Best_language.src.front
 
             Requires(TokenKind.RightBrace);
 
-            var (baseType, _, _, _) = ParseType();
+            var (baseType, _, _) = ParseType();
 
             List<FieldType> fields = [];
 
@@ -690,7 +716,7 @@ namespace Best_language.src.front
 
                 if (Consume(TokenKind.SemiColon))
                 {
-                    if (!CheckKind(TokenKind.LeftBrace)) (baseType, _, _, _) = ParseType();
+                    if (!CheckKind(TokenKind.LeftBrace)) (baseType, _, _) = ParseType();
                     continue;
                 }
                 else if (Consume(TokenKind.Comma)) continue;
@@ -700,9 +726,9 @@ namespace Best_language.src.front
 
             return fields;
         }
-        private (TypeSymbol type, string? name) GetTypeSpecifier(TypeSymbol baseType, bool convertArray = false, bool withoutName = false)
+        private (TypeSymbol type, string? name) GetTypeSpecifier(TypeSymbol baseType, bool convertArray = false, bool withoutName = false, bool optionalName = false)
         {
-            var (name, parts) = GetTypeSpecifierCore(withoutName);
+            var (name, parts) = GetTypeSpecifierCore(withoutName, optionalName);
 
             for (int i = parts.Count - 1; i > -1; i--)
             {
@@ -717,7 +743,7 @@ namespace Best_language.src.front
 
             return (baseType, name);
         }
-        private (string? name, List<(bool isPointer, int len, List<TypeSymbol>? @params)> parts) GetTypeSpecifierCore(bool withoutName)
+        private (string? name, List<(bool isPointer, int len, List<TypeSymbol>? @params)> parts) GetTypeSpecifierCore(bool withoutName, bool optionalName)
         {
             int pointerCount = 0;
 
@@ -733,10 +759,21 @@ namespace Best_language.src.front
 
             if (Consume(TokenKind.RightParen))
             {
-                (name, parts) = GetTypeSpecifierCore(withoutName);
+                (name, parts) = GetTypeSpecifierCore(withoutName, optionalName);
                 Requires(TokenKind.LeftParen);
             }
-            else if (!withoutName) name = Requires(true, TokenKind.Indent);
+            else if (!withoutName)
+            {
+                if (optionalName && CheckKind(TokenKind.Indent))
+                {
+                    name = Requires(true, TokenKind.Indent);
+                }
+                else if (optionalName) { }
+                else
+                {
+                    name = Requires(true, TokenKind.Indent);
+                }
+            }
 
             while (true)
             {   if (Consume(TokenKind.RightBracket))
@@ -759,7 +796,7 @@ namespace Best_language.src.front
                     {
                         do
                         {
-                            var (paramBaseType, _, _, _) = ParseType();
+                            var (paramBaseType, _, _) = ParseType();
                             var (paramType, _) = GetTypeSpecifier(paramBaseType, withoutName: true);
 
                             @params.Add(paramType);
@@ -782,9 +819,10 @@ namespace Best_language.src.front
             return (name, parts);
         }
 
-        private UnionTypeSymbol ParseUnion()
+        private UnionTypeSymbol ParseUnion(out bool isDeclaration)
         {
             string unionName;
+            isDeclaration = false;
 
             if (CheckKind(TokenKind.Indent))
             {
@@ -795,6 +833,7 @@ namespace Best_language.src.front
 
             if (CheckKind(TokenKind.RightBrace))
             {
+                isDeclaration = true;
                 var fields = ParseFields();
 
                 return new(unionName, -1, -1, fields);
@@ -802,7 +841,7 @@ namespace Best_language.src.front
             return new(unionName, -1, -1, []);
         }
 
-        private Statement ParseFunction(TypeSymbol type, bool isStatic)
+        private Statement ParseFunction(TypeSymbol type, TypeSymbolFlags flags)
         {
             if (!Consume(TokenKind.Indent, TokenKind.RightParen))
             {
@@ -824,11 +863,11 @@ namespace Best_language.src.front
 
             List<AstNode> block = [];
 
-            if (Consume(TokenKind.SemiColon)) return new FuncPrototypeDeclaration(new(type, name, types), isStatic, @params is not null ? @params.Variables : []);
+            if (Consume(TokenKind.SemiColon)) return new FuncPrototypeDeclaration(new(type, name, types), flags, @params is not null ? @params.Variables : []);
 
             GetBlockCode(block);
 
-            return new FuncDeclaration(new(type, name, types), isStatic, @params is not null ? @params.Variables : [], block);
+            return new FuncDeclaration(new(type, name, types), flags, @params is not null ? @params.Variables : [], block);
         }
 
         private IfDeclaration ParseIf()
@@ -892,6 +931,7 @@ namespace Best_language.src.front
         {
             _idx++;
             TypeSymbol type;
+            bool isDec = false;
 
             Consume(TokenKind.Const);
             string? typeName = _tokens[_idx].kind is TokenKind.Indent ? _tokens[_idx].val! : null;
@@ -903,7 +943,7 @@ namespace Best_language.src.front
             }
             else
             {
-                (type, _, _, _) = ParseType();
+                (type, _, isDec) = ParseType();
             }
 
             while (!Consume(TokenKind.SemiColon))
@@ -919,9 +959,9 @@ namespace Best_language.src.front
                 Consume(TokenKind.Comma);
             }
 
-            if (type is StructTypeSymbol st && typeName is null) return new StructDeclaration(st, []);
-            if (type is UnionTypeSymbol union && typeName is null) return new UnionDeclaration(union, []);
-            if (type is EnumTypeSymbol @enum && typeName is null)
+            if (type is StructTypeSymbol st && isDec) return new StructDeclaration(st, []);
+            if (type is UnionTypeSymbol union && isDec) return new UnionDeclaration(union, []);
+            if (type is EnumTypeSymbol @enum && isDec)
             {
                 foreach (var (name, _) in @enum.Members) _scopes.TryAddVariable(name, NameKind.Enum);
                 return new EnumDeclaration(@enum, []);

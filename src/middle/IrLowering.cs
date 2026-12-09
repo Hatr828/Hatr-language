@@ -64,7 +64,9 @@ namespace Best_language.src.middle
                     {
                         if (variable.Initializer is null)
                         {
-                            _variables.Add(variable.Variable, NewIrValue(variable.Variable.Type));
+                            var t = NewIrValue(variable.Variable.Type);
+                            Emit(new IrDeclaration(t));
+                            _variables.Add(variable.Variable, t);
                             return;
                         }
 
@@ -248,10 +250,12 @@ namespace Best_language.src.middle
                         var oldVal = NewIrValue(assignment.Left.Type);
                         Emit(new IrLoad(oldVal, tmp, offset));
 
-                        var left = ConvertIrValue(oldVal, assignment.Left.Type);
-                        var right = ConvertIrValue(LowerExpression(assignment.Right), assignment.Right.Type);
+                        var type = assignment.Type;
 
-                        var res = NewIrValue(assignment.Type);
+                        var left = ConvertIrValue(oldVal, type);
+                        var right = ConvertIrValue(LowerExpression(assignment.Right), type);
+
+                        var res = NewIrValue(type);
                         Emit(new IrBinary(op, left, right, res));
 
                         var val = ConvertIrValue(res, assignment.Left.Type);
@@ -343,6 +347,7 @@ namespace Best_language.src.middle
                             Emit(new IrLoad(oldVal, address, offset));
 
                             var newVal = NewIrValue(unary.Type);
+
                             Emit(new IrUnary(unary.Op, oldVal, newVal));
 
                             Emit(new IrStore(address, offset, newVal));

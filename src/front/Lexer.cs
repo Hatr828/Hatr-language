@@ -1,5 +1,8 @@
 using System.Collections.Frozen;
 using System.Data;
+using System.Globalization;
+using System.Security;
+using System.Text;
 
 namespace Best_language.src.front
 {
@@ -42,16 +45,29 @@ namespace Best_language.src.front
                     _idx++;
                     continue;
                 }
-                if (temp is '\'')
+                if (temp is '\'' || (temp is 'L' && _code[_idx + 1] is '\''))
                 {
+                    if (temp is 'L')
+                    {
+                        _idx++;
+                        res.Add(new Token(TokenKind.L));
+                    }
+
                     _idx++;
                     char num = GetChar();
                     _idx++;
-                    res.Add(new Token(TokenKind.Number, ((int)num).ToString()));
+
+                    res.Add(new Token(TokenKind.CharLiteral, num.ToString()));
                     continue;
                 }
-                if (temp is '\"')
+                if (temp is '\"' || (temp is 'L' && _code[_idx + 1] is '\"'))
                 {
+                    if (temp is 'L')
+                    {
+                        _idx++;
+                        res.Add(new Token(TokenKind.L));
+                    }
+
                     _idx++;
                     ReadOnlySpan<char> s = GetString();
                     _idx++;
@@ -171,13 +187,29 @@ namespace Best_language.src.front
         public string GetHex()
         {
             int startIdx = _idx;
-            while (_idx < _code.Length && (_code[_idx] is >= '0' and <= '9' || _code[_idx] is >= 'A' and <= 'F' || _code[_idx] is >= 'a' and <= 'f'))
+            while (_idx < _code.Length && char.IsAsciiHexDigit(_code[_idx]))
             {
                 _idx++;
             }
 
             return _code[startIdx.._idx];
         }
+
+        public char GetHexChar()
+        {
+            int startIdx = _idx;
+            while (_idx < _code.Length && char.IsAsciiHexDigit(_code[_idx]))
+            {
+                _idx++;
+            }
+
+            var hex = _code.AsSpan(startIdx, _idx - startIdx);
+
+            if (!ushort.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var val)) throw new ArgumentException("Invalid hex");
+
+            return (char)val;
+        }
+
         public ReadOnlySpan<char> GetWord()
         {
             int startIdx = _idx;
@@ -219,22 +251,25 @@ namespace Best_language.src.front
                     '\\' => '\\',
                     '\'' => '\'',
                     '0' => '\0',
+                    '"' => '\"',
+                    'x' => GetHexChar(),
                     _ => throw new ArgumentException($"Unknown sequence: {_code[_idx - 1]}")
                 }; 
             }
             else return _code[startIdx];
         }
 
-        public ReadOnlySpan<char> GetString()
+        public string GetString()
         {
+            var res = new StringBuilder();
+
             int startIdx = _idx;
-            while (_idx < _code.Length && _code[_idx] is not '\"')
+            while (_idx < _code.Length && _code[_idx] is not '"')
             {
-                if (_code[_idx] is '\\' && _code[_idx + 1] is '\"') _idx++;
-                _idx++;
+                res.Append(GetChar());
             }
 
-            return _code.AsSpan(startIdx.._idx);
+            return res.ToString();
         }
     }
 }

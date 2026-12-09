@@ -25,7 +25,7 @@ namespace Best_language.src.back.Printers
                     case X64Opcode.lea or X64Opcode.mov when instruction.Operands[1].Kind is X64ValueKind.Memory && instruction.Operands[1].Name is { } name:
                         sb.AppendLine($"    {X64Opcode.lea} " +
                             $"{GetStringFromOperand(instruction.Operands[0])}," +
-                            $" [rel {name}]");
+                            $" [rel ${name}]");
                         break;
 
                     case X64Opcode.jmp when instruction.Operands[0].Additional is X64Additional.ImportAsNumber:
@@ -125,7 +125,7 @@ namespace Best_language.src.back.Printers
             foreach (var (name, offset) in fixups.dataOffsets.OrderBy(x => x.Value))
             {
                 AppendUntil(offset);
-                sb.Append(name).AppendLine(":");
+                sb.Append("$" + name).AppendLine(":");
             }
 
             AppendUntil(data.Count);

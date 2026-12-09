@@ -141,9 +141,9 @@ namespace Best_language.src.front
         public override IEnumerable<AstNode> Children => [Left, Right];
     }
 
-    public class ArrayExpression(List<Expression> right, bool isString) : Expression
+    public class ArrayExpression(List<Expression> right, TypeSymbol? isString) : Expression
     {
-        public bool IsString { get; } = isString;
+        public TypeSymbol? IsString { get; } = isString;
         public List<Expression> Right { get; } = right;
 
         public override IEnumerable<AstNode> Children => Right;
@@ -204,20 +204,20 @@ namespace Best_language.src.front
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Expression is { } t ? [t] : []);
     }
-    public class FuncDeclaration(FunctionTypeSymbol type, bool isStatic, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
+    public class FuncDeclaration(FunctionTypeSymbol type, TypeSymbolFlags flags, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
-        public bool IsStatic { get; } = isStatic;
+        public TypeSymbolFlags Flags { get; } = flags;
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public List<VariableDeclaration> Params { get; } = @params;
 
         public override string PrintName => $"{GetType().Name}: {Type.Name}";
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Params);
     }
-    public class FuncPrototypeDeclaration(FunctionTypeSymbol type, bool isStatic, List<VariableDeclaration> @params) : Statement
+    public class FuncPrototypeDeclaration(FunctionTypeSymbol type, TypeSymbolFlags flags, List<VariableDeclaration> @params) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
-        public bool IsStatic { get; } = isStatic;
+        public TypeSymbolFlags Flags { get; } = flags;
         public List<VariableDeclaration> Params { get; } = @params;
     }
     public class FuncExpression(Expression target, List<Expression> @params) : Expression
@@ -392,6 +392,18 @@ namespace Best_language.src.front
                 if (!hasNext) break;
             }
         }
+    }
+
+    [Flags]
+    public enum TypeSymbolFlags : byte
+    {
+        None = 0,
+        Static = 1,
+        Const = 2,
+        Volatile = 4,
+        Register = 8,
+        Extern = 16,
+        Auto = 32
     }
 
     public enum Operation

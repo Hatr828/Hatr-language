@@ -1,9 +1,8 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Security.AccessControl;
-using System.Text;
+﻿using System.Runtime.InteropServices;
+
+using static Best_language.src.front.TypeSymbolFlags;
+using static Best_language.src.front.TokenKind;
+using static Best_language.src.front.Operation;
 
 namespace Best_language.src.front
 {
@@ -109,9 +108,9 @@ namespace Best_language.src.front
             TokenKind.RightShift => (Operation.RightShift, 50),
 
             TokenKind.GreaterThan => (Operation.GreaterThan, 40),
-            TokenKind.GreaterThanOrEquals => (Operation.GreaterThanOrEqual, 40),
+            GreaterThanOrEquals => (GreaterThanOrEqual, 40),
             TokenKind.LessThan => (Operation.LessThan, 40),
-            TokenKind.LessThanOrEquals => (Operation.LessThanOrEqual, 40),
+            LessThanOrEquals => (LessThanOrEqual, 40),
 
             TokenKind.EqualsEquals => (Operation.EqualsEquals, 30),
             TokenKind.NotEquals => (Operation.NotEquals, 30),
@@ -128,16 +127,16 @@ namespace Best_language.src.front
 
         private (Operation, int) GetOperatorAndPriorityUnary() => _tokens[_idx++].kind switch
         {
-            TokenKind.PlusPlus => (Operation.PlusPlusLeft, 90),
-            TokenKind.MinusMinus => (Operation.MinusMinusLeft, 90),
+            PlusPlus => (PlusPlusLeft, 90),
+            MinusMinus => (MinusMinusLeft, 90),
             TokenKind.Plus => (Operation.Plus, 90),
             TokenKind.Minus => (Operation.Minus, 90),
 
             TokenKind.Not => (Operation.Not, 90),
             TokenKind.BitNot => (Operation.BitNot, 90),
-            TokenKind.BitAnd => (Operation.ReferenceOf, 90),
+            TokenKind.BitAnd => (ReferenceOf, 90),
 
-            TokenKind.Multiply => (Operation.Dereference, 90),
+            TokenKind.Multiply => (Dereference, 90),
 
             _ => throw new ArgumentException($"Unknown Operation: {_tokens[_idx - 1].kind}")
         };
@@ -269,111 +268,111 @@ namespace Best_language.src.front
 
         private static bool IsExpression(TokenKind kind) => kind switch
         {
-            TokenKind.Plus or TokenKind.Minus or TokenKind.Not or TokenKind.BitNot or TokenKind.PlusPlus or TokenKind.MinusMinus => true,
-            TokenKind.RightParen => true,
-            TokenKind.Indent or TokenKind.Number => true,
+            TokenKind.Plus or TokenKind.Minus or TokenKind.Not or TokenKind.BitNot or PlusPlus or MinusMinus => true,
+            RightParen => true,
+            Indent or Number => true,
             TokenKind.Multiply => true, // Dereference
+            Sizeof => true,
 
             _ => false,
         };
 
         private readonly Dictionary<TokenKind[], TypeSymbol> _types = new(new TokenKindSpanComparer())
         {
-            [[TokenKind.Bool]] = typeTable.Bool,
+            [[Bool]] = typeTable.Bool,
             [[TokenKind.Void]] = typeTable.Void,
             [[TokenKind.Enum]] = typeTable.Enum,
-            [[TokenKind.Struct]] = typeTable.Struct,
-            [[TokenKind.Union]] = typeTable.Union,
+            [[Struct]] = typeTable.Struct,
+            [[Union]] = typeTable.Union,
 
             [[TokenKind.Char]] = typeTable.Char,
-            [[TokenKind.Signed, TokenKind.Char]] = typeTable.Int8,
-            [[TokenKind.UnSigned, TokenKind.Char]] = typeTable.Int8,
+            [[Signed, TokenKind.Char]] = typeTable.Int8,
+            [[UnSigned, TokenKind.Char]] = typeTable.Int8,
 
-            [[TokenKind.Short]] = typeTable.Int16,
-            [[TokenKind.Short, TokenKind.Int]] = typeTable.Int16,
-            [[TokenKind.Signed, TokenKind.Short]] = typeTable.Int16,
-            [[TokenKind.Signed, TokenKind.Short, TokenKind.Int]] = typeTable.Int16,
+            [[Short]] = typeTable.Int16,
+            [[Short, Int]] = typeTable.Int16,
+            [[Signed, Short]] = typeTable.Int16,
+            [[Signed, Short, Int]] = typeTable.Int16,
 
-            [[TokenKind.UnSigned, TokenKind.Short, TokenKind.Int]] = typeTable.UInt16,
-            [[TokenKind.UnSigned, TokenKind.Short]] = typeTable.UInt16,
+            [[UnSigned, Short, Int]] = typeTable.UInt16,
+            [[UnSigned, Short]] = typeTable.UInt16,
 
-            [[TokenKind.Int]] = typeTable.Int32,
-            [[TokenKind.Signed, TokenKind.Int]] = typeTable.Int32,
-            [[TokenKind.Signed]] = typeTable.Int32,
+            [[Int]] = typeTable.Int32,
+            [[Signed, Int]] = typeTable.Int32,
+            [[Signed]] = typeTable.Int32,
 
-            [[TokenKind.UnSigned, TokenKind.Int]] = typeTable.UInt32,
-            [[TokenKind.UnSigned]] = typeTable.UInt32,
+            [[UnSigned, Int]] = typeTable.UInt32,
+            [[UnSigned]] = typeTable.UInt32,
 
-            [[TokenKind.Long]] = typeTable.Int32,
-            [[TokenKind.Long, TokenKind.Int]] = typeTable.Int32,
-            [[TokenKind.Signed, TokenKind.Long]] = typeTable.Int32,
-            [[TokenKind.Signed, TokenKind.Long, TokenKind.Int]] = typeTable.Int32,
+            [[Long]] = typeTable.Int32,
+            [[Long, Int]] = typeTable.Int32,
+            [[Signed, Long]] = typeTable.Int32,
+            [[Signed, Long, Int]] = typeTable.Int32,
 
-            [[TokenKind.UnSigned, TokenKind.Long]] = typeTable.UInt32,
-            [[TokenKind.UnSigned, TokenKind.Long, TokenKind.Int]] = typeTable.UInt32,
+            [[UnSigned, Long]] = typeTable.UInt32,
+            [[UnSigned, Long, Int]] = typeTable.UInt32,
 
-            [[TokenKind.Long, TokenKind.Long]] = typeTable.Int64,
-            [[TokenKind.Long, TokenKind.Long, TokenKind.Int]] = typeTable.Int64,
-            [[TokenKind.Signed, TokenKind.Long, TokenKind.Long]] = typeTable.Int64,
-            [[TokenKind.Signed, TokenKind.Long, TokenKind.Long, TokenKind.Int]] = typeTable.Int64,
+            [[Long, Long]] = typeTable.Int64,
+            [[Long, Long, Int]] = typeTable.Int64,
+            [[Signed, Long, Long]] = typeTable.Int64,
+            [[Signed, Long, Long, Int]] = typeTable.Int64,
 
-            [[TokenKind.UnSigned, TokenKind.Long, TokenKind.Long]] = typeTable.UInt64,
-            [[TokenKind.UnSigned, TokenKind.Long, TokenKind.Long, TokenKind.Int]] = typeTable.UInt64,
+            [[UnSigned, Long, Long]] = typeTable.UInt64,
+            [[UnSigned, Long, Long, Int]] = typeTable.UInt64,
 
-            [[TokenKind.Float]] = typeTable.Float,
+            [[Float]] = typeTable.Float,
 
             [[TokenKind.Double]] = typeTable.Double,
-            [[TokenKind.Long, TokenKind.Double]] = typeTable.Double,
-            [[TokenKind.Double, TokenKind.Long]] = typeTable.Double,
+            [[Long, TokenKind.Double]] = typeTable.Double,
+            [[TokenKind.Double, Long]] = typeTable.Double,
 
         };
 
-        private (bool isConst, bool isRegister, bool isVolatile) GetFlags()
-        {
-            bool isRegister, isConst, isVolatile;
-
-            isRegister = Consume(TokenKind.Register);
-            isConst = Consume(TokenKind.Const);
-            isVolatile = Consume(TokenKind.Volatile);
-
-            if (!isRegister) isRegister = Consume(TokenKind.Register);
-            if (!isConst) isConst = Consume(TokenKind.Const);
-            if (!isVolatile) isVolatile = Consume(TokenKind.Volatile);
-
-            if (!isRegister) isRegister = Consume(TokenKind.Register);
-            if (!isConst) isConst = Consume(TokenKind.Const);
-            if (!isVolatile) isVolatile = Consume(TokenKind.Volatile);
-
-            return (isRegister, isConst, isVolatile);
-        }
-
-        private (TypeSymbol type, bool isConst, bool isStatic, bool isTypedef) ParseType()
+        private (TypeSymbol type, TypeSymbolFlags flags, bool isDec) ParseType()
         {
             List<TokenKind> tmp = [];
 
-            bool isStatic = Consume(TokenKind.Static);
-            var (isRegister, isConst, isVolatile) = GetFlags();
+            if (Consume(Dot, Dot, Dot)) return (typeTable.Variadic, None, false);
 
-            while (_tokens[_idx].kind is >= TokenKind.Int and <= TokenKind.UnSigned)
+            TypeSymbolFlags flags = None;
+
+            while (_tokens[_idx].kind is >= Int and <= UnSigned)
             {
-                tmp.Add(_tokens[_idx++].kind); 
+                if (Consume(TokenKind.Auto)) AddFlag(TypeSymbolFlags.Auto);
+                else if (Consume(TokenKind.Volatile)) AddFlag(TypeSymbolFlags.Volatile);
+                else if (Consume(TokenKind.Static)) AddFlag(TypeSymbolFlags.Static);
+                else if (Consume(TokenKind.Extern)) AddFlag(TypeSymbolFlags.Extern);
+                else if (Consume(TokenKind.Const)) AddFlag(TypeSymbolFlags.Const);
+                else if (Consume(TokenKind.Register)) AddFlag(TypeSymbolFlags.Register);
+
+                else tmp.Add(_tokens[_idx++].kind);
             }
-            if (isConst && tmp.Count == 0) return (typeTable.Int32, isConst, isStatic, false);
 
             if (tmp.Count == 0 && _tokens[_idx].kind is TokenKind.Indent && _scopes.TryGetTypedef(_tokens[_idx].val!, out var type))
             {
                 _idx++;
-                return (type, isConst, isStatic, true);
+                return (type, None, false);
             }
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
                 throw new InvalidOperationException($"Unknown field: {string.Join(" ", tmp)}");
 
-            if (res == typeTable.Enum) res = ParseEnum();
-            else if (res == typeTable.Struct) res = ParseStruct();
-            else if (res == typeTable.Union) res = ParseUnion();
+            bool isDec = false;
 
-            return (res, isConst, isStatic, false);
+            if (res == typeTable.Enum) res = ParseEnum(out isDec);
+            else if (res == typeTable.Struct) res = ParseStruct(out isDec);
+            else if (res == typeTable.Union) res = ParseUnion(out isDec);
+
+            return (res, flags, isDec); 
+
+            void AddFlag(TypeSymbolFlags flag)
+            {
+                const TypeSymbolFlags mask = TypeSymbolFlags.Auto | TypeSymbolFlags.Extern | TypeSymbolFlags.Static | TypeSymbolFlags.Register;
+
+                if ((flags & flag) != None) throw new ArgumentException($"Duplicate specifier: {flag}");
+                if ((flag & mask) != None && (flags & mask) != None) throw new ArgumentException($"Invalid specifier: {flag}");
+                flags |= flag;
+            }
         }
 
         private (TypeSymbol?, bool) GetTypeSymbol()

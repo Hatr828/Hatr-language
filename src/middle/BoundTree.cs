@@ -15,7 +15,7 @@ namespace Best_language.src.middle
         private readonly BoundScopes _scopes = new();
         private Stack<BoundSwitchDeclaration> _switches = [];
         private Dictionary<string, int> _gotoLabels = [];
-        private FunctionTypeSymbol _currentFunction;
+        private FunctionTypeSymbol _currentFunction = null!;
         private TypeTable _typeTable = null!;
         private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
         private Fixups _fixups = new();
@@ -24,6 +24,7 @@ namespace Best_language.src.middle
         public (BoundProgram, Fixups) BindProgram(ProgramNode mainNode, TypeTable typeTable)
         {
             _typeTable = typeTable;
+            _currentFunction = null!;
             _gotoLabels = [];
             _labelId = 0;
             _switches = [];
@@ -252,7 +253,6 @@ namespace Best_language.src.middle
                     {
                         ResolveType(func.Type);
                         _prototypes.Add(func.Type.Name, func.Type);
-                        _fixups.imports.Add(func.Type.Name);
                         return new BoundEmptyStatement();
                     }
                 case FuncDeclaration func:
@@ -437,10 +437,19 @@ namespace Best_language.src.middle
                         };
 
                         List<BoundExpression> @params = [];
+                        bool isVariadic = false;
+
 
                         for (int i = 0; i < func.Params.Count; i++)
                         {
-                            var ex = BindExpression(func.Params[i], targetType: type.ParamsTypes[i]);
+                            if (!isVariadic && type.ParamsTypes[i] is VariadicTypeSymbol)
+                            {
+                                isVariadic = true;
+                                if (i + 1 != type.ParamsTypes.Count) throw new ArgumentException("Variadic should be last");
+                            }
+
+                            var ex = BindExpression(func.Params[i], targetType: isVariadic ? null : type.ParamsTypes[i]);
+
                             if (ex.Type is ArrayTypeSymbol st)
                             {
                                 ex = new BoundUnaryExpression(_typeTable.GetPointer(st.Type), Operation.ReferenceOf, ex);
@@ -454,7 +463,6 @@ namespace Best_language.src.middle
                     {
                         if (constantOnly) throw new ArgumentException("Expected constants only");
 
-
                         if (_scopes.TryGetVariable(variable.Name, out var variableSymbol))
                         {
                             return new BoundVariableExpression(variableSymbol);
@@ -465,6 +473,7 @@ namespace Best_language.src.middle
                         }
                         else if (_fixups.dlls.ContainsKey(variable.Name) && _prototypes.TryGetValue(variable.Name, out var type2))
                         {
+                            _fixups.imports.Add(variable.Name);
                             return new BoundFunctionExpression(type2, true);
                         }
                         else if (_prototypes.TryGetValue(variable.Name, out var prototype))
@@ -497,9 +506,9 @@ namespace Best_language.src.middle
 
                         int InitCount = arr.Right.Count;
 
-                        if (arr.IsString && targetType is not ArrayTypeSymbol)
+                        if (arr.IsString is { } && targetType is not ArrayTypeSymbol)
                         {
-                            targetType = new ArrayTypeSymbol(arr.Right.Count, _typeTable.Char);
+                            targetType = new ArrayTypeSymbol(arr.Right.Count, arr.IsString);
                         }
 
                         if (targetType is null) throw new ArgumentException("Expected type to be not null.");

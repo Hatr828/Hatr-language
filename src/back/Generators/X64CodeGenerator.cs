@@ -250,6 +250,11 @@ namespace Best_language.src.back.Generators
                                 X64Operand.Reg(reg)));
                             break;
                         }
+                    case IrDeclaration dec:
+                        {
+                            GetOrCreateSlot(dec.Left);
+                            break;
+                        }
                     case IrLoad address:
                         {
                             (int slot, X64Size size) = GetOrCreateSlot(address.Left);

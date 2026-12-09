@@ -470,7 +470,11 @@ namespace Best_language.src.middle
                             if (@struct1 is not null)
                             {
                                 exists = true;
-                                if (@struct1.Fields.Count != 0) throw new ArgumentException("Struct with same name already exist");
+                                if (@struct1.Fields.Count != 0)
+                                {
+                                    if (!_scopes.TryAddStruct(@struct)) throw new ArgumentException("Struct with same name already exist");
+                                    exists = false;
+                                }
                             }
                         }
                         else _scopes.TryAddStruct(@struct);
@@ -525,8 +529,12 @@ namespace Best_language.src.middle
                         {
                             if (union1 is not null)
                             {
-                                if (union1.Fields.Count != 0) throw new ArgumentException("Union with same name already exist");
                                 exists = true;
+                                if (union1.Fields.Count != 0)
+                                {
+                                    if (!_scopes.TryAddUnion(union1)) throw new ArgumentException("Struct with same name already exist");
+                                    exists = false;
+                                }
                             }
                         }
                         else _scopes.TryAddUnion(union);

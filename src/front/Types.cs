@@ -69,6 +69,7 @@ namespace Best_language.src.front
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
+    public class VariadicTypeSymbol() : TypeSymbol("variadic", false);
     public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
@@ -108,6 +109,7 @@ namespace Best_language.src.front
     {
         public VoidTypeSymbol Void { get; } = new();
         public BoolTypeSymbol Bool { get; } = new();
+        public VariadicTypeSymbol Variadic { get; } = new();
 
         public IntegerTypeSymbol Int8 { get; } = new("i8", TypeSize.@byte, true);
         public IntegerTypeSymbol UInt8 { get; } = new("u8", TypeSize.@byte, false);

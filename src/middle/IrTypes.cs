@@ -140,6 +140,12 @@ namespace Best_language.src.middle
 
         public override string ToString() => $"{GetType().Name}: {Left} ({Left.Type}), {Right}({Right.Type})";
     }
+    public class IrDeclaration(IrValue left) : IrInstruction
+    {
+        public IrValue Left { get; } = left;
+
+        public override string ToString() => $"{GetType().Name}: {Left} ({Left.Type}))";
+    }
     public class IrParam(IrValue left, int idx) : IrInstruction
     {
         public IrValue Left { get; } = left;
