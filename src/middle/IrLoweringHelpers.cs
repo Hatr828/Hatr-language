@@ -71,6 +71,73 @@ namespace Best_language.src.middle
             return res;
         }
 
+        private IrValue LowerUnion(BoundExpression ex, UnionTypeSymbol type)
+        {
+            if (ex is BoundAssignmentExpression) return LowerExpression(ex);
+
+            var (right, rightOffset) = LowerAddress(ex);
+
+            var left = NewIrValue(type);
+            var res = NewIrValue(_typeTable.GetPointer(type));
+
+            Emit(new IrUnary(Operation.ReferenceOf, left, res));
+            Emit(new IrCopyAggregate(res, 0, right, rightOffset, type.Size));
+            return res;
+        }
+
+        private IrValue LowerCallArgument(BoundExpression ex)
+        {
+            IrValue source;
+            int count;
+
+            switch (ex.Type)
+            {
+                case StructTypeSymbol st:
+                    {
+                        source = LowerStruct(ex, st);
+                        count = st.Size;
+                        break;
+                    }
+                case UnionTypeSymbol ut:
+                    {
+                        source = LowerUnion(ex, ut);
+                        count = ut.Size;
+                        break;
+                    }
+
+                default:
+                    return LowerExpression(ex);
+            }
+
+            TypeSymbol intType;
+
+            if (PassIndirectly(ex.Type))
+            {
+                var copy = NewIrValue(ex.Type);
+                Emit(new IrDeclaration(copy, 16));
+
+                var address = NewIrValue(_typeTable.GetPointer(ex.Type));
+                Emit(new IrUnary(Operation.ReferenceOf, copy, address));
+                Emit(new IrCopyAggregate(address, 0, source, 0, count));
+                return address;
+            }
+            else
+            {
+                intType = count switch
+                {
+                    1 => _typeTable.Int8,
+                    2 => _typeTable.Int16,
+                    4 => _typeTable.Int32,
+                    8 => _typeTable.Int64,
+                    _ => throw new ArgumentException()
+                };
+            }
+
+            var res = NewIrValue(intType);
+            Emit(new IrLoad(res, source, 0));
+            return res;
+        }
+
         private (IrValue address, int offset) LowerAddress(BoundExpression expression)
         {
             switch (expression)
@@ -83,6 +150,12 @@ namespace Best_language.src.middle
                     }
                 case BoundVariableExpression variable:
                     {
+                        var slot = _variables[variable.Variable];
+                        if (variable.Variable.Type is StructTypeSymbol or UnionTypeSymbol && slot.Type is PointerTypeSymbol)
+                        {
+                            return (slot, 0);
+                        }
+
                         var storage = ResolveVariable(variable.Variable);
                         var address = NewIrValue(_typeTable.GetPointer(variable.Type));
 

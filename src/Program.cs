@@ -26,22 +26,116 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-int bp[2] = {1, 2};
-
-int main(void)
+extern int printf(const char *format, ...);
+static void kb_wait_1(void)
 {
-    char c = 0;
-
-    if (!c)
-    {
-        return bp[1] != 2;
-    }
-
-    return 1;
+    unsigned long timeout = 2;
+    do {
+        if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            while (1)
+                printf(""error\n"");
+        }
+        timeout--;
+    } while (timeout);
 }
+static void kb_wait_2(void)
+{
+    unsigned long timeout = 2;
+    do {
+        if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            for (;;)
+                printf(""error\n"");
+        }
+        timeout--;
+    } while (timeout);
+}
+static void kb_wait_2_1(void)
+{
+    unsigned long timeout = 2;
+    do {
+        if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            do {
+                printf(""error\n"");
+            } while (1);
+        }
+        timeout--;
+    } while (timeout);
+}
+static void kb_wait_2_2(void)
+{
+    unsigned long timeout = 2;
+    do {
+        if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            label:
+                printf(""error\n"");
+            goto label;
+        }
+        timeout--;
+    } while (timeout);
+}
+static void kb_wait_3(void)
+{
+    unsigned long timeout = 2;
+    do {
+        if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            int i = 1;
+            goto label;
+            i = i + 2;
+        label:
+            i = i + 3;
+        }
+        timeout--;
+    } while (timeout);
+}
+static void kb_wait_4(void)
+{
+    unsigned long timeout = 2;
+    do {
+	if (1) printf(""timeout=%ld\n"", timeout);
+        else
+        {
+            switch(timeout) {
+                case 2:
+                    printf(""timeout is 2"");
+                    break;
+                case 1:
+                    printf(""timeout is 1"");
+                    break;
+                default:
+                    printf(""timeout is 0?"");
+                    break;
+            };
+            /* return; */
+        }
+        timeout--;
+    } while (timeout);
+}
+int main()
+{
+    printf(""begin\n"");
+    kb_wait_1();
+    kb_wait_2();
+    kb_wait_2_1();
+    kb_wait_2_2();
+    kb_wait_3();
+    kb_wait_4();
+    printf(""end\n"");
+    return 0;
+}
+
 ";
 
-                code = GetCodeFromFile("C:\\Users\\hatr6\\Downloads\\test3.c");
+                // code = GetCodeFromFile("C:\\Users\\hatr6\\Downloads\\test3.c");
 #endif
             }
             else
@@ -161,7 +255,7 @@ int main(void)
             {
                 File.WriteAllText(asmPath, assembly);
 
-                RunProcess("nasm", "-f win64 program.asm -o program.obj");
+                RunProcess("nasm", "-O1 -f win64 program.asm -o program.obj");
 
                 RunProcess("x86_64-w64-mingw32-clang", "-nostartfiles program.obj -Wl,-e,start -lkernel32 -o program.exe");
 
@@ -201,7 +295,7 @@ int main(void)
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
 
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(10000))
             {
                 process.Kill(entireProcessTree: true);
                 process.WaitForExit();

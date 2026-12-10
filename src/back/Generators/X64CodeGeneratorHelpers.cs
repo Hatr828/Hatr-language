@@ -527,6 +527,18 @@ namespace Best_language.src.back.Generators
             _fixups.globalData.AddRange(global.Data);
         }
 
+        private (int, X64Size) CreateSlot(IrValue value, int alignment = 1)
+        {
+            if (_locals.TryGetValue(value, out (int, X64Size) val))
+                throw new ArgumentException($"slot already exist for {value}");
+
+            int size = GetSlotSize(value);
+            X64Size x64Size = GetX64Size(size);
+
+            _localOffset = AlignUp((_localOffset + size), alignment);
+            _locals.Add(value, (_localOffset, x64Size));
+            return (_localOffset, x64Size);
+        }
         private (int, X64Size) GetOrCreateSlot(IrValue value)
         {
             if (_locals.TryGetValue(value, out (int, X64Size) val))

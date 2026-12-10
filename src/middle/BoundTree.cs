@@ -1,12 +1,4 @@
-using Best_language.src.back.Instructions;
 using Best_language.src.front;
-using Microsoft.Extensions.FileProviders;
-using System.Collections;
-using System.Diagnostics;
-using System.Diagnostics.Metrics;
-using System.Runtime.CompilerServices;
-using System.Xml.Linq;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Best_language.src.middle
 {
@@ -30,8 +22,6 @@ namespace Best_language.src.middle
             _switches = [];
             _prototypes = [];
             _fixups = new();
-
-            PreProcessAst(mainNode.Nodes);
 
             List<BoundStatement> statements = [];
 
@@ -121,9 +111,10 @@ namespace Best_language.src.middle
                 case VariableDeclaration declaration:
                     {
                         var type = ResolveType(declaration.Type);
+                        var globals = _fixups.globalVariables_BoundTree;
 
                         var variable = new VariableSymbol(declaration.Name, type);
-                        AddVariableToScope(variable);
+                        AddVariableToScope(variable, _scopes.GetAmountOfScopes() != 1);
 
                         if (declaration.Initializer is not null)
                         {
@@ -138,7 +129,12 @@ namespace Best_language.src.middle
 
                             if (_scopes.GetAmountOfScopes() == 1)
                             {
-                                _fixups.globalVariables_BoundTree.Add(new BoundVariableDeclaration(variable, BindConversion(initializer, type)));
+                                if (globals.ContainsKey(declaration.Name))
+                                {
+                                    if (globals[declaration.Name].Initializer is not null) throw new ArgumentException("Cannot declare two global variables with the same names with initializers");
+                                    globals[declaration.Name] = new BoundVariableDeclaration(variable, BindConversion(initializer, type));
+                                }
+                                else globals.Add(declaration.Name, new BoundVariableDeclaration(variable, BindConversion(initializer, type)));
                                 return new BoundEmptyStatement();
                             }
                             else return new BoundVariableDeclaration(variable, BindConversion(initializer, type));
@@ -146,16 +142,14 @@ namespace Best_language.src.middle
                         else
                             if (_scopes.GetAmountOfScopes() == 1)
                             {
-                                _fixups.globalVariables_BoundTree.Add(new BoundVariableDeclaration(variable, null));
+                                if (!globals.ContainsKey(declaration.Name))
+                                    globals.Add(declaration.Name, new BoundVariableDeclaration(variable, null));
                                 return new BoundEmptyStatement();
                             }
                             else return new BoundVariableDeclaration(variable, null);
                     }
                 case EnumDeclaration @enum:
                     {
-                        foreach (var dict in @enum.Type.Members)
-                            if (!_scopes.TryAddEnum(dict.Key, dict.Value, @enum.Type.EnumType)) throw new ArgumentException($"Variable/Function/etc exist with same name as {dict.Key}"); 
-
                         if (@enum.Type.Name is not null && !_scopes.TryAddEnum(@enum.Type))
                                 throw new ArgumentException($"Enum with same name already exist {@enum.Type.Name}");
 
@@ -257,6 +251,9 @@ namespace Best_language.src.middle
                     }
                 case FuncDeclaration func:
                     {
+                        _gotoLabels = [];
+                        PreProcessAst(func.CodeBlock);
+
                         ResolveType(func.Type);
                         _currentFunction = func.Type;
 
@@ -266,9 +263,17 @@ namespace Best_language.src.middle
                         List<BoundVariableDeclaration> @params = [];
 
                         _scopes.AddScope();
+                        bool wasVariadic = false; 
                         foreach (var param in func.Params)
                         {
                             if (param.Initializer is not null) throw new ArgumentException("Cannot have function with default params");
+                            if (wasVariadic) throw new ArgumentException("Variadic param, should be last param");
+                            if (param.Name is null && param.Type is VariadicTypeSymbol)
+                            {
+                                wasVariadic = true;
+                                continue;
+                            }
+
                             var tmp = (BoundVariableDeclaration)BindStatement(param);
                             @params.Add(tmp);
                         }

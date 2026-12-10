@@ -26,7 +26,7 @@ namespace Best_language.src.middle
             _typeTable = typeTable;
             _fixups = fixup;
 
-            foreach (var global in  _fixups.globalVariables_BoundTree) LowerGlobal(global);
+            foreach (var (_, global) in  _fixups.globalVariables_BoundTree) LowerGlobal(global);
 
             foreach (var st in mainNode.Statements) LowerNode(st);
 
@@ -217,7 +217,7 @@ namespace Best_language.src.middle
                         List<IrValue> @params = [];
                         for (int i = 0; i < func.Params.Count; i++)
                         {
-                            @params.Add(LowerExpression(func.Params[i])); 
+                            @params.Add(LowerCallArgument(func.Params[i])); 
                         }
 
                         var res = NewIrValue(func.Type);
@@ -241,6 +241,30 @@ namespace Best_language.src.middle
 
                         Emit(new IrLoad(res, address, offset));
                         return res;
+                    }
+                case BoundAssignmentExpression { Op: Operation op } assignment when assignment.Right.Type is PointerTypeSymbol || assignment.Left.Type is PointerTypeSymbol:
+                    {
+                        bool isRightPointer = assignment.Right.Type is PointerTypeSymbol;
+                        bool isLeftPointer = assignment.Left.Type is PointerTypeSymbol;
+
+                        var (address, offset) = LowerAddress(assignment.Left);
+                        var tmp = EmitCopy(address);
+
+                        var oldVal = NewIrValue(assignment.Left.Type);
+                        Emit(new IrLoad(oldVal, tmp, offset));
+
+                        var type = assignment.Type;
+
+                        var left = ConvertIrValue(oldVal, !isLeftPointer ? _typeTable.Int64 : type);
+                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? _typeTable.Int64 : type);
+
+                        var res = NewIrValue(type);
+                        Emit(new IrBinary(op, left, right, res));
+
+                        var val = ConvertIrValue(res, assignment.Left.Type);
+                        Emit(new IrStore(tmp, offset, val));
+
+                        return val;
                     }
                 case BoundAssignmentExpression { Op: Operation op} assignment:
                     {
@@ -269,6 +293,15 @@ namespace Best_language.src.middle
                         var (left, leftOffset) = LowerAddress(assignment.Left);
 
                         Emit(new IrCopyAggregate(left, leftOffset, right, 0, st.Size));
+
+                        return right;
+                    }
+                case BoundAssignmentExpression assignment when assignment.Left.Type is UnionTypeSymbol union:
+                    {
+                        var right = LowerUnion(assignment.Right, union);
+                        var (left, leftOffset) = LowerAddress(assignment.Left);
+
+                        Emit(new IrCopyAggregate(left, leftOffset, right, 0, union.Size));
 
                         return right;
                     }
@@ -482,17 +515,27 @@ namespace Best_language.src.middle
             for (int i = 0; i < func.Params.Count; i++)
             {
                 var param = func.Params[i];
-                var slot = NewIrValue(param.Variable.Type);
+                var type = param.Variable.Type;
+
+                var irType = PassIndirectly(type) ? _typeTable.GetPointer(type) : type;
+
+                var slot = NewIrValue(irType);
 
                 _variables.Add(param.Variable, slot);
                 Emit(new IrParam(slot, i));
             }
 
-            foreach (var statement in func.CodeBlock)
-                LowerNode(statement);
+            foreach (var statement in func.CodeBlock) LowerNode(statement);
 
             if (_currentProgram.Instructions[^1] is not IrRet) Emit(new IrRet());
         }
+
+        private static bool PassIndirectly(TypeSymbol type) => type switch
+        {
+            StructTypeSymbol st => st.Size is not (1 or 2 or 4 or 8),
+            UnionTypeSymbol ut => ut.Size is  not (1 or 2 or 4 or 8),
+            _ => false,
+        };
 
         private void LowerFor(BoundForDeclaration @for)
         {

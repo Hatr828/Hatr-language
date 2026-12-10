@@ -297,7 +297,7 @@ namespace Best_language.src.middle
                     }
                 case UnaryRule.Dereference:
                     {
-                        right = right.Type is ArrayTypeSymbol ? BindConversion(right, _typeTable.GetPointer(right.Type)) : right;
+                        right = right.Type is ArrayTypeSymbol arr ? BindConversion(right, _typeTable.GetPointer(arr.Type)) : right;
 
                         var tmp = (PointerTypeSymbol)right.Type;
                         return new BoundUnaryExpression(tmp.ElementType, op, right);
@@ -371,9 +371,9 @@ namespace Best_language.src.middle
             _gotoLabels.Add(name, _labelId++);
         }
         
-        private void AddVariableToScope(VariableSymbol var)
+        private void AddVariableToScope(VariableSymbol var, bool throwException = true)
         {
-            if (!_scopes.TryAddVariable(var)) throw new ArgumentException($"Variable {var.Name} already exist");
+            if (!_scopes.TryAddVariable(var) && throwException) throw new ArgumentException($"Variable {var.Name} already exist");
         }
 
         private static Operation GetOperationFromCompoundOperation(Operation op) => op switch
@@ -491,7 +491,7 @@ namespace Best_language.src.middle
                     }
                     if (_scopes.TryAddStruct(@struct)) return @struct;
 
-                    else throw new ArgumentException($"struct with name: {@struct.Name} already exist");
+                    else throw new ArgumentException($"union with name: {@struct.Name} already exist");
                 }
 
                 if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType;
@@ -515,7 +515,7 @@ namespace Best_language.src.middle
                     return @struct;
                 }
 
-                throw new ArgumentException($"Unknown struct name: {@struct.Name}");
+                throw new ArgumentException($"Unknown union name: {@struct.Name}");
             }
             else if(type is UnionTypeSymbol union)
             {
@@ -594,45 +594,39 @@ namespace Best_language.src.middle
 
         private bool TryGetStructField(string structName, string memberName, out FieldType field)
         {
-            if (!_scopes.TryGetStruct(structName, out var val))
+            foreach (var @struct in _scopes.TryGetStructEnumerator(structName))
             {
-                field = null!;
-                return false;
-            }
-            int i = 0;
-            var names = val.Fields;
+                int i = 0;
+                var names = @struct.Fields;
 
-            for (; i < names.Count; i++) if (names[i].Name == memberName) break;
+                for (; i < names.Count; i++) if (names[i].Name == memberName) break;
 
-            if (i == names.Count)
-            {
-                field = null!;
-                return false;
+                if (i == names.Count) continue;
+
+                field = @struct.Fields[i];
+                return true;
             }
 
-            field = val.Fields[i];
-            return true;
+            field = null!;
+            return false;
         }
-        private bool TryGetUnionField(string union, string memberName, out FieldType field)
+        private bool TryGetUnionField(string unionName, string memberName, out FieldType field)
         {
-            if (!_scopes.TryGetUnion(union, out var val))
+            foreach (var union in _scopes.TryGetUnionEnumerator(unionName))
             {
-                field = null!;
-                return false;
-            }
-            int i = 0;
-            var names = val.Fields;
+                int i = 0;
+                var names = union.Fields;
 
-            for (; i < names.Count; i++) if (names[i].Name == memberName) break;
+                for (; i < names.Count; i++) if (names[i].Name == memberName) break;
 
-            if (i == names.Count)
-            {
-                field = null!;
-                return false;
+                if (i == names.Count) continue;
+
+                field = union.Fields[i];
+                return true;
             }
 
-            field = val.Fields[i];
-            return true;
+            field = null!;
+            return false;
         }
 
         private static int GetSizeForStruct(List<FieldType> fields, out int structAlignment)

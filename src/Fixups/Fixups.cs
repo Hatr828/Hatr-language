@@ -10,7 +10,7 @@ namespace Best_language.src
     {
         // BindTree
         public HashSet<string> imports = [];
-        public List<BoundVariableDeclaration> globalVariables_BoundTree = [];
+        public Dictionary<string, BoundVariableDeclaration> globalVariables_BoundTree = [];
 
         // Ir
         public List<(IrGlobal source, int slotOffset, string targetSymbol, int offset, DataFixupKind kind)> dataAddressFixups = [];

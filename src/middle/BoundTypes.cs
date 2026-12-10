@@ -1,4 +1,5 @@
 using Best_language.src.front;
+using System.Collections;
 using System.Xml.Linq;
 
 namespace Best_language.src.middle
@@ -269,7 +270,6 @@ namespace Best_language.src.middle
     public class BoundScopes
     {
         private readonly List<Dictionary<string, VariableSymbol>> _userVariables = [];
-        private readonly List<Dictionary<string, (ulong, IntegerTypeSymbol)>> _enums = [];
         private readonly List<Dictionary<string, EnumTypeSymbol>> _userEnums = [];
         private readonly Dictionary<string, FunctionTypeSymbol> _userFunctions = [];
         private readonly List<Dictionary<string, StructTypeSymbol>> _userStructs = [];
@@ -278,10 +278,6 @@ namespace Best_language.src.middle
         public bool TryAddVariable(VariableSymbol variable)
         {
             return _userVariables[^1].TryAdd(variable.Name, variable);
-        }
-        public bool TryAddEnum(string name, ulong val, IntegerTypeSymbol type)
-        {
-            return _enums[^1].TryAdd(name, (val, type));
         }
         public bool TryAddEnum(EnumTypeSymbol type)
         {
@@ -324,18 +320,6 @@ namespace Best_language.src.middle
             variable = null!;
             return false;
         }
-        public bool TryGetEnumValue(string name, out (ulong, IntegerTypeSymbol) val)
-        {
-            for (int i = 1; i <= _enums.Count; i++)
-            {
-                if (_enums[^i].TryGetValue(name, out val!))
-                {
-                    return true;
-                }
-            }
-            val = (ulong.MaxValue, null!);
-            return false;
-        }
         public bool TryGetEnum(string name, out EnumTypeSymbol val)
         {
             for (int i = 1; i <= _userEnums.Count; i++)
@@ -360,6 +344,16 @@ namespace Best_language.src.middle
             val = null!;
             return false;
         }
+        public IEnumerable<StructTypeSymbol> TryGetStructEnumerator(string name)
+        {
+            for (int i = 1; i <= _userStructs.Count; i++)
+            {
+                if (_userStructs[^i].TryGetValue(name, out var val))
+                {
+                    yield return val;
+                }
+            }
+        }
         public bool TryGetUnion(string name, out UnionTypeSymbol val)
         {
             for (int i = 1; i <= _userUnions.Count; i++)
@@ -372,6 +366,16 @@ namespace Best_language.src.middle
             val = null!;
             return false;
         }
+        public IEnumerable<UnionTypeSymbol> TryGetUnionEnumerator(string name)
+        {
+            for (int i = 1; i <= _userUnions.Count; i++)
+            {
+                if (_userUnions[^i].TryGetValue(name, out var val))
+                {
+                    yield return val;
+                }
+            }
+        }
         public bool TryGetFunction(string name, out FunctionTypeSymbol type) =>  _userFunctions.TryGetValue(name, out type!);
 
         public int GetAmountOfScopes() => _userVariables.Count;
@@ -379,7 +383,6 @@ namespace Best_language.src.middle
         public void AddScope()
         {
             _userVariables.Add([]);
-            _enums.Add([]);
             _userEnums.Add([]);
             _userStructs.Add([]);
             _userUnions.Add([]);
@@ -387,7 +390,6 @@ namespace Best_language.src.middle
         public void RemoveScope()
         {
             _userVariables.RemoveAt(_userVariables.Count - 1);
-            _enums.RemoveAt(_enums.Count - 1);
             _userEnums.RemoveAt(_userEnums.Count - 1);
             _userStructs.RemoveAt(_userStructs.Count - 1);
             _userUnions.RemoveAt(_userUnions.Count - 1);

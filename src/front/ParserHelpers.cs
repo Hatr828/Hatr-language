@@ -30,11 +30,22 @@ namespace Best_language.src.front
             return true;
         }
 
-        public bool CheckKindContinuous(TokenKind continuous, params TokenKind[] kinds)
+        public bool CheckKindContinuous(TokenKind[] continuous, params TokenKind[] kinds)
         {
             int idx = _idx;
 
-            while (_tokens[idx].kind == continuous) idx++;
+            outer: while (true)
+            {
+                foreach (var x in continuous)
+                {
+                    if (_tokens[idx].kind == x)
+                    {
+                        idx++;
+                        continue outer;
+                    }
+                }
+                break;
+            }
 
             for (int i = 0; i < kinds.Length; i++)
             {
@@ -287,7 +298,7 @@ namespace Best_language.src.front
 
             [[TokenKind.Char]] = typeTable.Char,
             [[Signed, TokenKind.Char]] = typeTable.Int8,
-            [[UnSigned, TokenKind.Char]] = typeTable.Int8,
+            [[UnSigned, TokenKind.Char]] = typeTable.UInt8,
 
             [[Short]] = typeTable.Int16,
             [[Short, Int]] = typeTable.Int16,

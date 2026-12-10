@@ -203,6 +203,37 @@ namespace Best_language.src.back.Generators
                             }
                             break;
                         }
+                    case IrParam param when param.Left.Type is StructTypeSymbol or UnionTypeSymbol:
+                        {
+                            var (slot, _) = GetOrCreateSlot(param.Left);
+                            X64Register left;
+                            X64Size size = param.Left.Type switch
+                            {
+                                StructTypeSymbol tp => (X64Size)tp.Size,
+                                UnionTypeSymbol up => (X64Size)up.Size,
+                                _ => throw new ArgumentException("")
+                            };
+
+                            if (param.Idx < 4)
+                            {
+                                left = GetIntegerParamRegister(param.Idx, size);
+                            }
+                            else
+                            {
+                                int offset = 48 + (param.Idx - 4) * 8;
+
+                                left = GetRegisterSame(size);
+
+                                Emit(new(X64Opcode.mov,
+                                    X64Operand.Reg(left),
+                                    X64Operand.Mem(X64Register.rbp, offset, size)));
+                            }
+                            Emit(new(X64Opcode.mov,
+                                X64Operand.Mem(X64Register.rbp, -slot, size),
+                                X64Operand.Reg(left)));
+
+                            break;
+                        }
                     case IrParam param:
                         {
                             var (slot, size) = GetOrCreateSlot(param.Left);
@@ -252,7 +283,7 @@ namespace Best_language.src.back.Generators
                         }
                     case IrDeclaration dec:
                         {
-                            GetOrCreateSlot(dec.Left);
+                            CreateSlot(dec.Left, dec.Alignment);
                             break;
                         }
                     case IrLoad address:
