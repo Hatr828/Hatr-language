@@ -1,3 +1,4 @@
+using Best_language.src.optimizations;
 using System.Globalization;
 using System.Reflection.Metadata.Ecma335;
 using System.Text.RegularExpressions;
@@ -7,7 +8,6 @@ namespace Best_language.src.front
     public partial class Parser
     {
         private List<Token> _tokens = [];
-        public static TypeTable typeTable = new();
         private ParserScopes _scopes = new();
         private List<AstNode> _result = new();
         private int _idx;
@@ -269,8 +269,16 @@ namespace Best_language.src.front
                         var right = GetExpression(100);
                         left = new UnaryExpression(op, right);
 
-                        if (right is NumberExpression num) left = CombineUnary(op, num);
-                        else if (right is DoubleExpression fp) left = CombineUnary(op, fp);
+                        if (right is NumberExpression num)
+                        {
+                            var (val, type) = ConstantFolding.CombineUnary(op, num.Value, num.Type);
+                            left = new NumberExpression(val, type);
+                        }
+                        else if (right is DoubleExpression fp)
+                        {
+                            var (val, type) = ConstantFolding.CombineUnary(op, fp.Value, fp.Type);
+                            left = new DoubleExpression(val, type);
+                        }
 
                         break;
                     }
@@ -282,7 +290,7 @@ namespace Best_language.src.front
                             var (tmp, type) = GetTypeSize();
                             if (tmp != -1 && type == null)
                             {
-                                left = new NumberExpression((ulong)tmp, typeTable.Int32);
+                                left = new NumberExpression((ulong)tmp, TypeTable.Int32);
                                 Requires(TokenKind.LeftParen);
                                 break;
                             }
@@ -323,7 +331,7 @@ namespace Best_language.src.front
                     {
                         bool tmp = Consume(TokenKind.L);
 
-                        left = new NumberExpression(_tokens[_idx].val![0], tmp ? typeTable.UInt16 : typeTable.Char);
+                        left = new NumberExpression(_tokens[_idx].val![0], tmp ? TypeTable.UInt16 : TypeTable.Char);
                         _idx++;
                         break;
                     }
@@ -331,7 +339,7 @@ namespace Best_language.src.front
                 case TokenKind.L when _tokens[_idx + 1].kind is TokenKind.String:
                     {
                         bool tmp = Consume(TokenKind.L);
-                        var elType = tmp ? typeTable.UInt16 : typeTable.Char;
+                        var elType = tmp ? TypeTable.UInt16 : TypeTable.Char;
 
                         List<string> strings = [];
 
@@ -370,7 +378,7 @@ namespace Best_language.src.front
                         var @double = "0." + _tokens[_idx + 1].val!;
                         _idx += 2;
 
-                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), typeTable.Double);
+                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
 
                         break;
                     }
@@ -384,10 +392,10 @@ namespace Best_language.src.front
                         {
                             @double += "." + _tokens[_idx++].val!;
                             if (Consume(TokenKind.F))
-                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), typeTable.Float);
+                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float);
                         }
 
-                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), typeTable.Double);
+                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
 
                         break;
                     }
@@ -398,10 +406,10 @@ namespace Best_language.src.front
                             var @double = _tokens[_idx - 2].val! + "." + _tokens[_idx].val!;
                             if (_tokens[_idx + 1].kind is TokenKind.F)
                             {
-                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), typeTable.Float);
+                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float);
                                 _idx++;
                             }
-                            else left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), typeTable.Double);
+                            else left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
                             _idx += 1;
                         }
                         else left = ParseNumber();
@@ -424,7 +432,7 @@ namespace Best_language.src.front
                 case TokenKind.True:
                 case TokenKind.False:
                     {
-                        left = new BoolExpression(_tokens[_idx++].kind is TokenKind.True, typeTable.Bool);
+                        left = new BoolExpression(_tokens[_idx++].kind is TokenKind.True, TypeTable.Bool);
                         break;
                     }
                 default:
@@ -465,16 +473,7 @@ namespace Best_language.src.front
                 left = new MemberAccessExpression(isArrow ? new UnaryExpression(Operation.Dereference, left) : left, name);
             }
 
-            if (Consume(TokenKind.Question))
-            {
-                var left1 = GetExpression();
-                Requires(TokenKind.Colon);
-                var right1 = GetExpression();
-
-                left = new TernaryExpression(left, left1, right1);
-            }
-
-            while (_idx < _tokens.Count && !(_tokens[_idx].kind is >= TokenKind.SemiColon and <= TokenKind.LeftBracket || _tokens[_idx].kind is >=TokenKind.Equals and <= TokenKind.LeftShiftEquals))
+            while (_idx < _tokens.Count && _tokens[_idx].kind is not TokenKind.Question && !(_tokens[_idx].kind is >= TokenKind.SemiColon and <= TokenKind.LeftBracket || _tokens[_idx].kind is >=TokenKind.Equals and <= TokenKind.LeftShiftEquals))
             {
                 if (_tokens[_idx].kind is TokenKind.PlusPlus or TokenKind.MinusMinus)
                 {
@@ -498,12 +497,21 @@ namespace Best_language.src.front
 
                 left = (left, right) switch
                 {
-                    (NumberExpression l, NumberExpression r) => CombineBinary(op, l, r),
-                    (DoubleExpression l, NumberExpression r) => CombineBinary(op, l, r),
-                    (NumberExpression l, DoubleExpression r) => CombineBinary(op, l, r),
-                    (DoubleExpression l, DoubleExpression r) => CombineBinary(op, l, r),
+                    (NumberExpression l, NumberExpression r) => ConstantToExpression(ConstantFolding.CombineBinary(op, l.Value, l.Type, r.Value, r.Type)),
+                    (DoubleExpression l, NumberExpression r) => ConstantToExpression(ConstantFolding.CombineBinary(op, l.Value, l.Type, r.Value, r.Type)),
+                    (NumberExpression l, DoubleExpression r) => ConstantToExpression(ConstantFolding.CombineBinary(op, l.Value, l.Type, r.Value, r.Type)),
+                    (DoubleExpression l, DoubleExpression r) => ConstantToExpression(ConstantFolding.CombineBinary(op, l.Value, l.Type, r.Value, r.Type)),
                     _ => new BinaryExpression(left, op, right),
                 };
+            }
+
+            if (priority <= 1 && Consume(TokenKind.Question))
+            {
+                var left1 = GetExpression();
+                Requires(TokenKind.Colon);
+                var right1 = GetExpression();
+
+                left = new TernaryExpression(left, left1, right1);
             }
 
             if (priority == 0 && _idx < _tokens.Count)
@@ -515,6 +523,9 @@ namespace Best_language.src.front
 
             return left;
         }
+
+        private static Expression ConstantToExpression((ulong val, TypeSymbol type) _) => new NumberExpression(_.val, _.type);
+        private static Expression ConstantToExpression((double val, TypeSymbol type) _) => new DoubleExpression(_.val, _.type);
 
         private NumberExpression ParseNumber(ulong? num = null)
         {
@@ -528,39 +539,49 @@ namespace Best_language.src.front
                         ulong val = ulong.Parse(_tokens[_idx + 2].val!, _tokens[_idx + 1].kind is TokenKind.X ? NumberStyles.AllowHexSpecifier : NumberStyles.AllowBinarySpecifier);
                         _idx += 3;
 
-                        if (!(_tokens[_idx].kind is >= TokenKind.U and <= TokenKind.F))
+                        if (_tokens[_idx].kind is >= TokenKind.U and <= TokenKind.F)
                         {
                             _idx--;
                             res = ParseNumber(val);
+                            _idx += 2;
+                            return res;
                         }
-                        else res = new NumberExpression(val, typeTable.Int32);
-                        break;
+
+                        TypeSymbol type = val switch
+                        {
+                            <= int.MaxValue => TypeTable.Int32,
+                            <= uint.MaxValue => TypeTable.UInt32,
+                            <= long.MaxValue => TypeTable.Int64,
+                            <= ulong.MaxValue => TypeTable.UInt64,
+                        };
+
+                        return new NumberExpression(val, type);
                     }
                 case TokenKind.F: 
                     throw new ArgumentException("cannot have XF, should be: X.XF");
                 case TokenKind.U:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), typeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
                     break;
                 case TokenKind.L:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), typeTable.Int32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.Int32);
                     break;
                 case TokenKind.UL:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), typeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
                     break;
                 case TokenKind.LU:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), typeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
                     break;
                 case TokenKind.LL:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), typeTable.Int64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.Int64);
                     break;
                 case TokenKind.LLU:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), typeTable.UInt64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64);
                     break;
                 case TokenKind.ULL:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), typeTable.UInt64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64);
                     break;
                 default:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx].val!), typeTable.Int32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx].val!), TypeTable.Int32);
                     break;
             }
             if (num is null) _idx++;
@@ -642,11 +663,11 @@ namespace Best_language.src.front
             if (CheckKind(TokenKind.Indent))
             {
                 string enumName = _tokens[_idx++].val!;
-                @enum = new(enumName, typeTable.Int32);
+                @enum = new(enumName, TypeTable.Int32);
 
                 _scopes.TryAddEnum(enumName, @enum);
             }
-            else @enum = new(_idx.ToString(), typeTable.Int32);
+            else @enum = new(_idx.ToString(), TypeTable.Int32);
 
             if (!Consume(TokenKind.RightBrace)) return @enum;
 
@@ -676,7 +697,7 @@ namespace Best_language.src.front
 
                 @enum.Members.Add(name, prevIndex++);
 
-                if (!_scopes.TryAddEnumMember(name, (prevIndex - 1, typeTable.Int32))) throw new ArgumentException($"EnumMember {name} already exist");
+                if (!_scopes.TryAddEnumMember(name, (prevIndex - 1, TypeTable.Int32))) throw new ArgumentException($"EnumMember {name} already exist");
 
                 if (!_scopes.TryAddVariable(name, NameKind.Enum)) throw new ArgumentException($"EnumMember {name} cannot be declared");
             }
@@ -753,11 +774,11 @@ namespace Best_language.src.front
                 var (isPointer, len, @params) = parts[i];
 
                 if (@params is not null) baseType = new FunctionTypeSymbol(baseType, name!, @params.Select(x => x.Type).ToList());
-                else if (isPointer) baseType = typeTable.GetPointer(baseType);
+                else if (isPointer) baseType = TypeTable.GetPointer(baseType);
                 else baseType = new ArrayTypeSymbol(len, baseType);
             }
 
-            if (convertArray && baseType is ArrayTypeSymbol arr) baseType = typeTable.GetPointer(arr.Type);
+            if (convertArray && baseType is ArrayTypeSymbol arr) baseType = TypeTable.GetPointer(arr.Type);
 
             var funcParams = parts.Count == 0 ? null : parts[0].@params;
             return (baseType, name, funcParams);

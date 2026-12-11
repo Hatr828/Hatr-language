@@ -1,4 +1,5 @@
 ﻿using Best_language.src.front;
+using Best_language.src.optimizations;
 
 namespace Best_language.src.middle
 {
@@ -198,7 +199,11 @@ namespace Best_language.src.middle
             var left = BindExpression(binary.Left);
             var right = BindExpression(binary.Right);
 
-            if (left is BoundNumberExpression l && right is BoundNumberExpression r) return CombineBinary(binary.Op, l, r);
+            if (left is BoundNumberExpression l && right is BoundNumberExpression r)
+            {
+                var (tmp, type) = ConstantFolding.CombineBinary(binary.Op, l.Value, l.Type, r.Value, r.Type);
+                return new BoundNumberExpression(tmp, type);
+            }
 
             var key = (binary.Op, left.Type.GetType(), right.Type.GetType());
 
@@ -221,46 +226,50 @@ namespace Best_language.src.middle
                     return new BoundBinaryExpression(type, op, left, right);
                 
                 case BinaryRule.Logical:
+                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, TypeTable.Int32), BindConversion(right, TypeTable.Int32));
+
                 case BinaryRule.ArithmeticComparison:
-                    return new BoundBinaryExpression(_typeTable.Int32, op, BindConversion(left, _typeTable.Int32), BindConversion(right, _typeTable.Int32));
-                
+                    var type2 = GetCommonArithmeticType(left.Type, right.Type);
+
+                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, type2), BindConversion(right, type2));
+
                 case BinaryRule.Shift:
                     if ((left.Type is IntegerTypeSymbol integer3 && (int)integer3.Size < 4) || left.Type is BoolTypeSymbol) 
-                        left = BindConversion(left, _typeTable.Int32);
+                        left = BindConversion(left, TypeTable.Int32);
                     
                     if ((right.Type is IntegerTypeSymbol integer4 && (int)integer4.Size < 4) || right.Type is IntegerTypeSymbol) 
-                        right = BindConversion(right, _typeTable.Int32);
+                        right = BindConversion(right, TypeTable.Int32);
 
                     return new BoundBinaryExpression(left.Type, op, left, right);
 
                 case BinaryRule.PointerComparison:
-                    left = left.Type is ArrayTypeSymbol ? BindConversion(left, _typeTable.GetPointer(left.Type)) : left;
-                    right = right.Type is ArrayTypeSymbol ? BindConversion(right, _typeTable.GetPointer(right.Type)) : right;
+                    left = left.Type is ArrayTypeSymbol ? BindConversion(left, TypeTable.GetPointer(left.Type)) : left;
+                    right = right.Type is ArrayTypeSymbol ? BindConversion(right, TypeTable.GetPointer(right.Type)) : right;
 
                     if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
                     {
-                        return new BoundBinaryExpression(_typeTable.Int32, op, left, right);
+                        return new BoundBinaryExpression(TypeTable.Int32, op, left, right);
                     }
 
                     if (left.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(_typeTable.Int32, op, left, BindConversion(right, _typeTable.Int64));
+                        return new BoundBinaryExpression(TypeTable.Int32, op, left, BindConversion(right, TypeTable.Int64));
 
-                    return new BoundBinaryExpression(_typeTable.Int32, op, BindConversion(left, _typeTable.Int64), right);
+                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, TypeTable.Int64), right);
 
 
                 case BinaryRule.PointerArithmetic:
-                    left = left.Type is ArrayTypeSymbol arrType1 ? BindConversion(left, _typeTable.GetPointer(arrType1.Type)) : left;
-                    right = right.Type is ArrayTypeSymbol arrType2 ? BindConversion(right, _typeTable.GetPointer(arrType2.Type)) : right;
+                    left = left.Type is ArrayTypeSymbol arrType1 ? BindConversion(left, TypeTable.GetPointer(arrType1.Type)) : left;
+                    right = right.Type is ArrayTypeSymbol arrType2 ? BindConversion(right, TypeTable.GetPointer(arrType2.Type)) : right;
 
                     if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
                     {
-                        return new BoundBinaryExpression(_typeTable.Int32, op, left, right);
+                        return new BoundBinaryExpression(TypeTable.Int32, op, left, right);
                     }
 
                     if (left.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(left.Type, op, left, BindConversion(right, _typeTable.Int64));
+                        return new BoundBinaryExpression(left.Type, op, left, BindConversion(right, TypeTable.Int64));
 
-                    return new BoundBinaryExpression(right.Type, op, BindConversion(left, _typeTable.Int64), right);
+                    return new BoundBinaryExpression(right.Type, op, BindConversion(left, TypeTable.Int64), right);
 
                 default: throw new NotImplementedException();
             }
@@ -277,12 +286,12 @@ namespace Best_language.src.middle
                     if (op is Operation.PlusPlusRight or Operation.PlusPlusLeft or Operation.MinusMinusRight or Operation.MinusMinusLeft) return new BoundUnaryExpression(right.Type, op, right);
 
                     if (right.Type is BoolTypeSymbol || right.Type is IntegerTypeSymbol integer && (int)integer.Size < 4)
-                        right = BindConversion(right, _typeTable.Int32);
+                        right = BindConversion(right, TypeTable.Int32);
 
                     return new BoundUnaryExpression(right.Type, op, right);
 
                 case UnaryRule.Logical:
-                    return new BoundUnaryExpression(_typeTable.Int32, op, right);
+                    return new BoundUnaryExpression(TypeTable.Int32, op, right);
 
                 case UnaryRule.ReferenceOf:
                     {
@@ -291,13 +300,13 @@ namespace Best_language.src.middle
                         if (!canAddress) throw new ArgumentException("Invalid operand for &");
 
                         if (right is BoundMemberAccessExpression st)
-                            return new BoundUnaryExpression(_typeTable.GetPointer(st.Field.Type), op, right);
+                            return new BoundUnaryExpression(TypeTable.GetPointer(st.Field.Type), op, right);
                         else 
-                            return new BoundUnaryExpression(_typeTable.GetPointer(right.Type), op, right);
+                            return new BoundUnaryExpression(TypeTable.GetPointer(right.Type), op, right);
                     }
                 case UnaryRule.Dereference:
                     {
-                        right = right.Type is ArrayTypeSymbol arr ? BindConversion(right, _typeTable.GetPointer(arr.Type)) : right;
+                        right = right.Type is ArrayTypeSymbol arr ? BindConversion(right, TypeTable.GetPointer(arr.Type)) : right;
 
                         var tmp = (PointerTypeSymbol)right.Type;
                         return new BoundUnaryExpression(tmp.ElementType, op, right);
@@ -312,7 +321,11 @@ namespace Best_language.src.middle
             var right = BindExpression(unary.Right);
             var key = (unary.Op, right.Type.GetType());
 
-            if (right is BoundNumberExpression r) return CombineUnary(unary.Op, r);
+            if (right is BoundNumberExpression r)
+            {
+                var (t, type) = ConstantFolding.CombineUnary(unary.Op, r.Value, r.Type);
+                return new BoundNumberExpression(t, type);
+            }
 
             if (!_unaryRules.TryGetValue(key, out var val)) throw new ArgumentException($"Operator: {unary.Op} cannot be applied to type {right.Type}");
 
@@ -329,7 +342,7 @@ namespace Best_language.src.middle
 
             if (type is ArrayTypeSymbol arr)
             {
-                var pointerType = _typeTable.GetPointer(arr.Type);
+                var pointerType = TypeTable.GetPointer(arr.Type);
                 expression = new BoundConversionExpression(expression, pointerType); 
             }
 
@@ -340,9 +353,9 @@ namespace Best_language.src.middle
 
         private TypeSymbol GetCommonArithmeticType(TypeSymbol left, TypeSymbol right)
         {
-            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = _typeTable.Int32;
+            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = TypeTable.Int32;
 
-            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = _typeTable.Int32;
+            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = TypeTable.Int32;
 
             if (left == right) return left;
 
@@ -358,7 +371,7 @@ namespace Best_language.src.middle
             if (leftInteger.IsSigned == rightInteger.IsSigned) return (int)leftInteger.Size > (int)rightInteger.Size ? left : right;
 
             IntegerTypeSymbol signed = leftInteger.IsSigned ? leftInteger : rightInteger;
-            IntegerTypeSymbol unsigned = rightInteger.IsSigned ? rightInteger : leftInteger;
+            IntegerTypeSymbol unsigned = rightInteger.IsSigned ? leftInteger : rightInteger;
 
             if ((int)unsigned.Size >= (int)signed.Size) return unsigned;
 
@@ -405,43 +418,6 @@ namespace Best_language.src.middle
             _ => false,
         };
 
-        private BoundNumberExpression CombineBinary(Operation op, BoundNumberExpression left, BoundNumberExpression right) => op switch
-        {
-            Operation.Plus => new(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Minus => new(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Multiply => new(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Divide => new(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.DivisionRem => new(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.LeftShift => new(left.Value << (int)right.Value, left.Type),
-            Operation.RightShift => new(left.Value >> (int)right.Value, left.Type),
-
-            Operation.BitAnd => new(left.Value & right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.BitOr => new(left.Value | right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.BitXor => new(left.Value ^ right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.EqualsEquals => new(left.Value == right.Value ? 1UL : 0UL, _typeTable.Int32),
-            Operation.NotEquals => new(left.Value != right.Value ? 1UL : 0UL, _typeTable.Int32),
-            Operation.LessThan => new(left.Value < right.Value ? 1UL : 0UL, _typeTable.Int32),
-            Operation.LessThanOrEqual => new(left.Value <= right.Value ? 1UL : 0UL, _typeTable.Int32),
-            Operation.GreaterThan => new(left.Value > right.Value ? 1UL : 0UL, _typeTable.Int32),
-            Operation.GreaterThanOrEqual => new(left.Value >= right.Value ? 1UL : 0UL, _typeTable.Int32),
-
-            Operation.And => new(left.Value != 0 && right.Value != 0 ? 1UL : 0UL, _typeTable.Int32),
-            Operation.Or => new(left.Value != 0 || right.Value != 0 ? 1UL : 0UL, _typeTable.Int32),
-
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-
-        private static BoundNumberExpression CombineUnary(Operation op, BoundNumberExpression num) => op switch
-        {
-            Operation.Plus => new(num.Value, num.Type),
-            Operation.Minus => new(~num.Value + 1, num.Type),
-            Operation.Not => new(num.Value == 0 ? 1UL : 0UL, num.Type),
-            Operation.BitNot => new(~num.Value, num.Type),
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-
         private TypeSymbol ResolveType(TypeSymbol type, TypeSymbol? parentType = null, bool isTypeDeclaration = false)
         {
             if (type is FunctionTypeSymbol f)
@@ -452,7 +428,7 @@ namespace Best_language.src.middle
             }
             
             if (type is PointerTypeSymbol pointer)
-                return _typeTable.GetPointer(ResolveType(pointer.ElementType, pointer));
+                return TypeTable.GetPointer(ResolveType(pointer.ElementType, pointer));
 
             else if (type is ArrayTypeSymbol arr)
                 return new ArrayTypeSymbol(arr.Size, ResolveType(arr.Type, arr));

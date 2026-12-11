@@ -1,3 +1,4 @@
+using Best_language.src.back.Instructions;
 using Best_language.src.front;
 
 namespace Best_language.src.middle
@@ -8,14 +9,12 @@ namespace Best_language.src.middle
         private Stack<BoundSwitchDeclaration> _switches = [];
         private Dictionary<string, int> _gotoLabels = [];
         private FunctionTypeSymbol _currentFunction = null!;
-        private TypeTable _typeTable = null!;
         private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
         private Fixups _fixups = new();
         private int _labelId;
 
-        public (BoundProgram, Fixups) BindProgram(ProgramNode mainNode, TypeTable typeTable)
+        public (BoundProgram, Fixups) BindProgram(ProgramNode mainNode)
         {
-            _typeTable = typeTable;
             _currentFunction = null!;
             _gotoLabels = [];
             _labelId = 0;
@@ -210,7 +209,7 @@ namespace Best_language.src.middle
                         if (caseEx is not null && caseEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
 
                         if (caseEx is not null)
-                            caseEx = new BoundBinaryExpression(_typeTable.Int32, Operation.EqualsEquals, @switch.Expression!, caseEx);
+                            caseEx = new BoundBinaryExpression(TypeTable.Int32, Operation.EqualsEquals, @switch.Expression!, caseEx);
 
                         res = new BoundCaseDeclaration(caseEx, name, true);
 
@@ -228,7 +227,7 @@ namespace Best_language.src.middle
                 case ElseIfDeclaration elseIf:
                     {
                         var If = new BoundElseIfDeclaration(new 
-                            BoundConversionExpression(BindExpression(elseIf.Expression), _typeTable.Int32));
+                            BoundConversionExpression(BindExpression(elseIf.Expression), TypeTable.Int32));
                         _scopes.AddScope();
                         foreach (var statement in elseIf.CodeBlock) If.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -237,7 +236,7 @@ namespace Best_language.src.middle
                 case WhileDeclaration @while:
                     {
                         var res = new BoundWhileDeclaration(new 
-                            BoundConversionExpression(BindExpression(@while.Expression), _typeTable.Int32));
+                            BoundConversionExpression(BindExpression(@while.Expression), TypeTable.Int32));
                         _scopes.AddScope();
                         foreach (var statement in @while.CodeBlock) res.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -294,7 +293,7 @@ namespace Best_language.src.middle
                         if (@for.Initializer is not null) initializer = BindStatement(@for.Initializer);
                         foreach (var s in @for.Step ?? []) step!.Add(BindExpression(s));
                         if (@for.Expression is not null) 
-                            ex = new  BoundConversionExpression(BindExpression(@for.Expression), _typeTable.Int32);
+                            ex = new  BoundConversionExpression(BindExpression(@for.Expression), TypeTable.Int32);
 
                         BoundForDeclaration res = new(initializer, ex, step);
 
@@ -370,12 +369,12 @@ namespace Best_language.src.middle
                 case SizeofExpression @sizeof:
                     {
                         var right = BindExpression(@sizeof.Right);
-                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(right.Type), _typeTable.Int32);
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(right.Type), TypeTable.Int32);
                     }
                 case SizeofTypeExpression @sizeof:
                     {
                         var type = ResolveType(@sizeof.Type);
-                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(type), _typeTable.Int32);
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(type), TypeTable.Int32);
                     }
                 case CastExpression cast:
                     {
@@ -393,7 +392,7 @@ namespace Best_language.src.middle
 
                         if (target.Type is ArrayTypeSymbol arr)
                         {
-                            target = new BoundArrayAccessExpression(target, new BoundNumberExpression(0, _typeTable.Int32), arr.Type);
+                            target = new BoundArrayAccessExpression(target, new BoundNumberExpression(0, TypeTable.Int32), arr.Type);
                         }
 
                         if (target.Type is StructTypeSymbol structType)
@@ -442,23 +441,26 @@ namespace Best_language.src.middle
                         };
 
                         List<BoundExpression> @params = [];
-                        bool isVariadic = false;
+                        int variadicIndex = type.ParamsTypes.FindIndex(x => x is VariadicTypeSymbol);
+                        int fixedCount = variadicIndex >= 0 ? variadicIndex : type.ParamsTypes.Count;
 
+                        if (variadicIndex >= 0 && variadicIndex != type.ParamsTypes.Count - 1) throw new ArgumentException("Variadic should be last");
+                        if (func.Params.Count < fixedCount || (variadicIndex < 0 && func.Params.Count > fixedCount)) throw new ArgumentException("Wrong number of params");
 
                         for (int i = 0; i < func.Params.Count; i++)
                         {
-                            if (!isVariadic && type.ParamsTypes[i] is VariadicTypeSymbol)
-                            {
-                                isVariadic = true;
-                                if (i + 1 != type.ParamsTypes.Count) throw new ArgumentException("Variadic should be last");
-                            }
-
-                            var ex = BindExpression(func.Params[i], targetType: isVariadic ? null : type.ParamsTypes[i]);
+                            TypeSymbol? paramType = i < fixedCount ? type.ParamsTypes[i] : null;
+                            var ex = BindExpression(func.Params[i], targetType: paramType);
 
                             if (ex.Type is ArrayTypeSymbol st)
                             {
-                                ex = new BoundUnaryExpression(_typeTable.GetPointer(st.Type), Operation.ReferenceOf, ex);
+                                ex = new BoundUnaryExpression(TypeTable.GetPointer(st.Type), Operation.ReferenceOf, ex);
                             }
+
+                            if (paramType is not null) ex = BindConversion(ex, paramType);
+                            else if (ex.Type is FloatTypeSymbol { Size: TypeSize.dword }) ex = BindConversion(ex, TypeTable.Double);
+                            else if (ex.Type is BoolTypeSymbol || ex.Type is IntegerTypeSymbol integer && (int)integer.Size < 4) ex = BindConversion(ex, TypeTable.Int32);
+
                             @params.Add(ex);
                         }
 
@@ -554,8 +556,8 @@ namespace Best_language.src.middle
 
                         if (left.Type is ArrayTypeSymbol || right.Type is ArrayTypeSymbol)
                         {
-                            left = left.Type is not ArrayTypeSymbol arr1 ? left : BindConversion(left, _typeTable.GetPointer(arr1.Type));
-                            right = right.Type is not ArrayTypeSymbol arr2 ? right : BindConversion(right, _typeTable.GetPointer(arr2.Type));
+                            left = left.Type is not ArrayTypeSymbol arr1 ? left : BindConversion(left, TypeTable.GetPointer(arr1.Type));
+                            right = right.Type is not ArrayTypeSymbol arr2 ? right : BindConversion(right, TypeTable.GetPointer(arr2.Type));
                         }
                         else if (left.Type is not PointerTypeSymbol && right.Type is not PointerTypeSymbol)
                         {
@@ -585,7 +587,7 @@ namespace Best_language.src.middle
 
         private BoundIfDeclaration BindIf(IfDeclaration @if)
         {
-            var If = new BoundIfDeclaration(new BoundConversionExpression(BindExpression(@if.Expression), _typeTable.Int32));
+            var If = new BoundIfDeclaration(new BoundConversionExpression(BindExpression(@if.Expression), TypeTable.Int32));
 
             _scopes.AddScope();
 

@@ -1,0 +1,310 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Security;
+using System.Text;
+using static Best_language.src.front.PreProcessorTypes;
+
+namespace Best_language.src.front
+{
+    public partial class PreProcessor
+    {
+        private List<TokenExpansion> _tokens = [];
+        private string _code = "";
+        private List<Token> _result = [];
+        private Dictionary<string, Macro> _definitions = [];
+
+        private int _idx = 0;
+
+        public List<Token> PreProcess(List<Token> tokens, string code)
+        {
+            _result = [];
+            _definitions = [];
+            _code = code;
+            _idx = 0;
+            _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
+
+            PreProcessCore();
+
+            return _result;
+        }
+
+        private void PreProcessCore()
+        {
+            while (_idx < _tokens.Count)
+            { 
+                switch (_tokens[_idx].Token.kind)
+                {
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Define:
+                        ParseDefinition();
+                        break;
+
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Undef:
+                        {
+                            _idx += 2;
+                            string name = Requires(true, TokenKind.Indent);
+
+                            _definitions.Remove(name);
+                            break;
+                        }
+
+                    case TokenKind.Indent:
+                        {
+                            if (!TryExpandMacro(_tokens, _idx)) _result.Add(_tokens[_idx++].Token);
+                            break;
+                        }
+
+                    default:
+                        if (Consume(TokenKind.NewLine)) break;
+                        _result.Add(_tokens[_idx++].Token);
+                        break;
+
+                }
+            }
+        }
+
+        private void ParseDefinition()
+        {
+            Requires(TokenKind.Hash, TokenKind.Define);
+
+            var name = Requires(true, TokenKind.Indent);
+
+            List<Token> body = [];
+            List<string>? @params = null;
+
+            if (!_tokens[_idx].Token.info.LeadingSpace && Consume(TokenKind.RightParen))
+            {
+                @params = [];
+
+                if (!Consume(TokenKind.LeftParen))
+                {
+                    do
+                    {
+                        @params.Add(Requires(true, TokenKind.Indent));
+
+                    } while (Consume(TokenKind.Comma));
+
+                    Requires(TokenKind.LeftParen);
+                }
+            }
+
+            while (!Consume(TokenKind.NewLine)) body.Add(_tokens[_idx++].Token);
+
+            if (!_definitions.TryAdd(name, new Macro(@params, body))) _definitions[name] = new Macro(@params, body);
+        }
+
+        public List<List<TokenExpansion>> ReadMacroArguments(List<TokenExpansion> tokens, ref int idx, int paramCount)
+        {
+            idx++;
+
+            List<List<TokenExpansion>> arguments = [];
+            List<TokenExpansion> current = [];
+            int depth = 0;
+
+            while (idx < tokens.Count)
+            {
+                TokenExpansion token = tokens[idx++];
+
+                switch (token.Token.kind)
+                {                                                                                                              
+                    case TokenKind.RightParen:
+                        depth++;
+                        current.Add(token);
+                        continue;
+                    case TokenKind.LeftParen:
+                        {
+                            if (depth == 0)
+                            {
+                                if (paramCount is 0 && arguments.Count is 0 && current.Count is 0) return arguments;
+
+                                arguments.Add(current);
+                                return arguments;
+                            }
+                            depth--;
+                            break;
+                        }
+                    case TokenKind.NewLine when current.Count is 0:
+                        continue;
+                    case TokenKind.Comma when depth == 0:
+                        arguments.Add(current);
+                        current = [];
+                        continue;
+                }
+
+                current.Add(token);
+            }
+
+            throw new ArgumentException("Expected ) in macros");
+        }
+
+        private List<TokenExpansion> ExpandFunctionBody(Macro macro, List<string> @params, List<List<TokenExpansion>> arguments)
+        {
+            var expandedArguments = new List<TokenExpansion>?[arguments.Count];
+            List<TokenExpansion> body = [];
+            
+            for (int i = 0; i < macro.Body.Count; i++)
+            {
+                Token token = macro.Body[i];
+                int idx;
+
+                if (token.kind is TokenKind.Hash)
+                {
+                    i++;
+
+                    if (macro.Body[i].kind is TokenKind.Hash)
+                    {
+                        Token rightToken = macro.Body[++i];
+                        idx = macro.Body[i].kind is TokenKind.Indent ? @params.IndexOf(macro.Body[i].val!) : -1;
+
+                        List<TokenExpansion> right = idx is -1 ? [new(rightToken)] : arguments[idx];
+
+                        TokenExpansion left = body[^1];
+                        TokenExpansion firstRight = right[0];
+
+                        string lText = left.Token.val is not null && left.Token.kind is TokenKind.String or TokenKind.Indent ? left.Token.val : _code[left.Token.info.Start..left.Token.info.End];
+                        string rText = firstRight.Token.val is not null && firstRight.Token.kind is TokenKind.String or TokenKind.Indent ? firstRight.Token.val : _code[firstRight.Token.info.Start..firstRight.Token.info.End];
+
+                        var pastedTokens = new Lexer(lText + rText).GetTokens();
+
+                        if (pastedTokens.Count != 1) throw new ArgumentException("Invalid token paste");
+
+                        TokenExpansion tmp = new(pastedTokens[0]);
+                        tmp.Token.val ??= lText + rText;
+                        tmp.Token.info = left.Token.info;
+
+                        if (left.DisabledMacros is { } l && firstRight.DisabledMacros is { } r)
+                        {
+                            tmp.DisabledMacros = [..l];
+                            tmp.DisabledMacros.IntersectWith(r);
+                        }
+
+                        body[^1] = tmp;
+
+                        for (int j = 1; j < right.Count; j++) body.Add(right[j]);
+                        continue;
+                    }
+
+                    idx = macro.Body[i].kind is TokenKind.Indent ? @params.IndexOf(macro.Body[i].val!) : -1;
+
+                    if (idx < 0) throw new ArgumentException("Expected macro after #");
+
+                    var raw = arguments[idx];
+                    var text = new StringBuilder();
+                    bool pendingSpace = false;
+
+                    foreach (var item in raw)
+                    {
+                        if (item.Token.kind is TokenKind.NewLine)
+                        {
+                            pendingSpace = true;
+                            continue;
+                        }
+
+                        if (text.Length > 0 && (pendingSpace || item.Token.info.LeadingSpace))
+                            text.Append(' ');
+
+                        if (item.Token.kind is TokenKind.CharLiteral or TokenKind.String || item.Token.val is null) text.Append(_code.AsSpan(item.Token.info.Start, item.Token.info.End - item.Token.info.Start));
+                        else text.Append(item.Token.val!);
+
+                        pendingSpace = false;
+                    }
+
+                    body.Add(new(new(TokenKind.String, text.ToString(), token.info)));
+                    continue;
+                }
+
+                idx = token.kind is TokenKind.Indent ? @params.IndexOf(token.val!) : -1;
+
+                if (idx < 0)
+                {
+                    body.Add(new(token));
+                    continue;
+                }
+
+                bool nextIsPaste = i + 2 < macro.Body.Count && macro.Body[i + 1].kind is TokenKind.Hash && macro.Body[i + 2].kind is TokenKind.Hash && macro.Body[i + 1].info.LeadingSpace;
+
+                var argument = nextIsPaste ? arguments[idx] : expandedArguments[idx] ??= ExpandTokens(arguments[idx]);
+
+                if (argument.Count is 0) continue;
+
+                TokenExpansion first = argument[0];
+                first.Token.info.LeadingSpace = token.info.LeadingSpace;
+
+                body.Add(first);
+
+                for (int j = 1; j < argument.Count; j++) body.Add(argument[j]);
+            }
+
+            return body;
+        }
+
+        private List<TokenExpansion> ExpandTokens(List<TokenExpansion> tokens)
+        {
+            List<TokenExpansion> tmp = [..tokens];
+            List<TokenExpansion> res = [];
+            int idx = 0;
+
+            while (idx < tmp.Count) if (!TryExpandMacro(tmp, idx)) res.Add(tmp[idx++]);
+
+            return res;
+        }
+
+        public bool TryExpandMacro(List<TokenExpansion> tokens, int idx)
+        {
+            TokenExpansion current = tokens[idx];
+            Token token = current.Token;
+
+            if (token.kind != TokenKind.Indent || token.val is not string name || current.DisabledMacros?.Contains(name) is true || !_definitions.TryGetValue(name, out var macro))
+                return false;
+
+            int end = idx + 1;
+            List<List<TokenExpansion>> arguments = [];
+            List<string> @params = macro.Params ?? [];
+
+            HashSet<string> disabled = current.DisabledMacros is { } tmp ? [..tmp] : [];
+
+            if (macro.Params is not null)
+            {
+                while (end < tokens.Count && tokens[end].Token.kind is TokenKind.NewLine) end++;
+
+                if (end >= tokens.Count || tokens[end].Token.kind is not TokenKind.RightParen) return false;
+
+                arguments = ReadMacroArguments(tokens, ref end, @params.Count);
+
+                if (arguments.Count != @params.Count) throw new ArgumentException("Number of params doesn't match");
+
+                if (tokens[end - 1].DisabledMacros is { } closing) disabled.IntersectWith(closing);
+                else disabled.Clear();
+            }
+
+            List<TokenExpansion> body = ExpandFunctionBody(macro, @params, arguments);
+            disabled.Add(name);
+
+            for (int i = 0; i < body.Count; i++)
+            {
+                TokenExpansion item = body[i];
+
+                if (item.DisabledMacros is { } temp)
+                {
+                    var combined = new HashSet<string>(temp);
+                    combined.UnionWith(disabled);
+                    body[i] = item with { DisabledMacros = combined };
+                }
+                else
+                {
+                    body[i] = item with { DisabledMacros = disabled };
+                }
+            }
+
+            if (body.Count > 0)
+            {
+                TokenExpansion first = body[0];
+                first.Token.info.LeadingSpace = token.info.LeadingSpace;
+                body[0] = first;
+            }
+
+            tokens.RemoveRange(idx, end - idx);
+            tokens.InsertRange(idx, body);
+            return true;
+        }
+    }
+}

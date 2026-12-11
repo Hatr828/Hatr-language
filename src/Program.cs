@@ -26,116 +26,53 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-extern int printf(const char *format, ...);
-static void kb_wait_1(void)
+#define WIDTH 320
+#define WIDTH 320
+
+#define ALIAS LATER_VALUE
+#define LATER_VALUE 42
+
+#define EMPTY
+#define ZERO() 0
+
+#define ADD(a, b) ((a) + (b) + BASE)
+#define BASE 10
+
+#define DOUBLE(x) ((x) * 2)
+#define APPLY(f, x) f(x)
+#define WRAP(x) (x)
+
+#define NEXT() DOUBLE
+#define GET() NEXT
+#define DOUBLE_ALIAS DOUBLE
+
+#define TEXT(x) #x
+#define EXPAND_TEXT(x) TEXT(x)
+#define FORWARD(x) TEXT(x + 1)
+#define COMPACT(x) TEXT(a+x)
+
+#define JOIN(a, b) a ## b
+#define JOIN3(a, b, c) a ## b ## c
+#define EXPAND_JOIN(a, b) JOIN(a, b)
+
+#define SCREEN_WIDTH 640
+#define SCREEN_320 641
+#define NAME screen_ ## width
+
+#define PREFIX foo
+#define PREFIX_VALUE 73
+#define foo_VALUE 74
+
+#define VALUE (x)
+#define COMMENT_VALUE/**/(x)
+
+#define SELF SELF
+
+int main(void)
 {
-    unsigned long timeout = 2;
-    do {
-        if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            while (1)
-                printf(""error\n"");
-        }
-        timeout--;
-    } while (timeout);
-}
-static void kb_wait_2(void)
-{
-    unsigned long timeout = 2;
-    do {
-        if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            for (;;)
-                printf(""error\n"");
-        }
-        timeout--;
-    } while (timeout);
-}
-static void kb_wait_2_1(void)
-{
-    unsigned long timeout = 2;
-    do {
-        if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            do {
-                printf(""error\n"");
-            } while (1);
-        }
-        timeout--;
-    } while (timeout);
-}
-static void kb_wait_2_2(void)
-{
-    unsigned long timeout = 2;
-    do {
-        if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            label:
-                printf(""error\n"");
-            goto label;
-        }
-        timeout--;
-    } while (timeout);
-}
-static void kb_wait_3(void)
-{
-    unsigned long timeout = 2;
-    do {
-        if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            int i = 1;
-            goto label;
-            i = i + 2;
-        label:
-            i = i + 3;
-        }
-        timeout--;
-    } while (timeout);
-}
-static void kb_wait_4(void)
-{
-    unsigned long timeout = 2;
-    do {
-	if (1) printf(""timeout=%ld\n"", timeout);
-        else
-        {
-            switch(timeout) {
-                case 2:
-                    printf(""timeout is 2"");
-                    break;
-                case 1:
-                    printf(""timeout is 1"");
-                    break;
-                default:
-                    printf(""timeout is 0?"");
-                    break;
-            };
-            /* return; */
-        }
-        timeout--;
-    } while (timeout);
-}
-int main()
-{
-    printf(""begin\n"");
-    kb_wait_1();
-    kb_wait_2();
-    kb_wait_2_1();
-    kb_wait_2_2();
-    kb_wait_3();
-    kb_wait_4();
-    printf(""end\n"");
     return 0;
 }
-
 ";
-
-                // code = GetCodeFromFile("C:\\Users\\hatr6\\Downloads\\test3.c");
 #endif
             }
             else
@@ -158,10 +95,24 @@ int main()
             Console.WriteLine(string.Join(",", tokens));
             Console.WriteLine("\n ---- \n");
 
+            Console.Out.Flush();
+            sw.Restart();
+
+            PreProcessor preProcessor = new();
+            var tokens2 = preProcessor.PreProcess(tokens, code);
+
+            sw.Stop();
+            Console.WriteLine($"PreProcessor done in: {sw.ElapsedTicks} ticks");
+            Console.WriteLine("\n ---- \n");
+
+            Console.WriteLine(string.Join(",", tokens2));
+            Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
             sw.Restart();
 
             Parser parser = new();
-            var node = parser.GetAstNodes(tokens);
+            var node = parser.GetAstNodes(tokens2);
             sw.Stop();
             Console.WriteLine($"Parser done in: {sw.ElapsedTicks} ticks");
             Console.WriteLine("\n ---- \n");
@@ -172,7 +123,7 @@ int main()
             sw.Restart();
 
             BoundTree boundTree = new();
-            var (boundProgram, fixups) = boundTree.BindProgram(node, Parser.typeTable);
+            var (boundProgram, fixups) = boundTree.BindProgram(node);
 
             sw.Stop();
             Console.WriteLine($"BoundTree done in: {sw.ElapsedTicks} ticks");
@@ -185,7 +136,7 @@ int main()
             sw.Restart();
 
             IrLowering ir = new();
-            var irProgram = ir.Lower(boundProgram, Parser.typeTable, fixups);
+            var irProgram = ir.Lower(boundProgram, fixups);
 
             sw.Stop();
             Console.WriteLine($"IrLowering done in: {sw.ElapsedTicks} ticks");
@@ -321,7 +272,7 @@ int main()
             if (process.ExitCode != 0)
             {
                 // Console.WriteLine($"exited with code {process.ExitCode}");
-                throw new Exception($"exited with code {process.ExitCode}");
+                throw new Exception($"{fileName} exited with code {process.ExitCode}");
             }
         }
     }

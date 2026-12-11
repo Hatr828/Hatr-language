@@ -20,7 +20,7 @@ namespace Best_language.src.front
             return null!;
         }
 
-        public bool CheckKind(params TokenKind[] kinds)
+        private bool CheckKind(params TokenKind[] kinds)
         {
             for (int i = 0; i < kinds.Length; i++)
             {
@@ -30,7 +30,7 @@ namespace Best_language.src.front
             return true;
         }
 
-        public bool CheckKindContinuous(TokenKind[] continuous, params TokenKind[] kinds)
+        private bool CheckKindContinuous(TokenKind[] continuous, params TokenKind[] kinds)
         {
             int idx = _idx;
 
@@ -55,7 +55,7 @@ namespace Best_language.src.front
             return true;
         }
 
-        public bool Consume(params TokenKind[] kinds)
+        private bool Consume(params TokenKind[] kinds)
         {
             for (int i = 0; i < kinds.Length; i++)
             {
@@ -77,33 +77,6 @@ namespace Best_language.src.front
             }
 
             _scopes.RemoveScope();
-        }
-
-        private static TypeSymbol GetCommonArithmeticType(TypeSymbol left, TypeSymbol right)
-        {
-            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = typeTable.Int32;
-
-            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = typeTable.Int32;
-
-            if (left == right) return left;
-
-            if (left is FloatTypeSymbol leftFloat && right is FloatTypeSymbol rightFloat)
-                return (int)leftFloat.Size > (int)rightFloat.Size ? left : right;
-
-            if (left is FloatTypeSymbol) return left;
-            if (right is FloatTypeSymbol) return right;
-
-            var leftInteger = (IntegerTypeSymbol)left;
-            var rightInteger = (IntegerTypeSymbol)right;
-
-            if (leftInteger.IsSigned == rightInteger.IsSigned) return (int)leftInteger.Size > (int)rightInteger.Size ? left : right;
-
-            IntegerTypeSymbol signed = leftInteger.IsSigned ? leftInteger : rightInteger;
-            IntegerTypeSymbol unsigned = rightInteger.IsSigned ? rightInteger : leftInteger;
-
-            if ((int)unsigned.Size >= (int)signed.Size) return unsigned;
-
-            return signed;
         }
 
         private (Operation, int) GetOperatorAndPriority() => _tokens[_idx].kind switch
@@ -183,100 +156,6 @@ namespace Best_language.src.front
             _ => throw new ArgumentException("Unknown Operation")
         };
 
-        private static NumberExpression CombineUnary(Operation op, NumberExpression num) => op switch
-        {
-            Operation.Plus => new(num.Value, num.Type),
-            Operation.Minus => new(~num.Value + 1, num.Type),
-            Operation.Not => new(num.Value == 0 ? 1UL : 0UL, num.Type),
-            Operation.BitNot => new(~num.Value, num.Type),
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-        private static DoubleExpression CombineUnary(Operation op, DoubleExpression num) => op switch
-        {
-            Operation.Plus => new(num.Value, num.Type),
-            Operation.Minus => new(-num.Value, num.Type),
-            Operation.Not => new(num.Value == 0.0 ? 1 : 0, num.Type),
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-        private static NumberExpression CombineBinary(Operation op, NumberExpression left, NumberExpression right) => op switch
-        {
-            Operation.Plus => new(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Minus => new(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Multiply => new(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Divide => new(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.DivisionRem => new(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.LeftShift => new(left.Value << (int)right.Value, left.Type),
-            Operation.RightShift => new(left.Value >> (int)right.Value, left.Type),
-
-            Operation.BitAnd => new(left.Value & right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.BitOr => new(left.Value | right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.BitXor => new(left.Value ^ right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.EqualsEquals => new(left.Value == right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.NotEquals => new(left.Value != right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThan => new(left.Value < right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThanOrEqual => new(left.Value <= right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThan => new(left.Value > right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThanOrEqual => new(left.Value >= right.Value ? 1UL : 0UL, typeTable.Int32),
-
-            Operation.And => new(left.Value != 0 && right.Value != 0 ? 1UL : 0UL, typeTable.Int32),
-            Operation.Or => new(left.Value != 0 || right.Value != 0 ? 1UL : 0UL, typeTable.Int32),
-
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-        private static Expression CombineBinary(Operation op, DoubleExpression left, NumberExpression right) => op switch
-        {
-            Operation.Plus => new DoubleExpression(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Minus => new DoubleExpression(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Multiply => new DoubleExpression(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Divide => new DoubleExpression(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.DivisionRem => new DoubleExpression(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.EqualsEquals => new NumberExpression(left.Value == right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.NotEquals => new NumberExpression(left.Value != right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThan => new NumberExpression(left.Value < right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThanOrEqual => new NumberExpression(left.Value <= right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThan => new NumberExpression(left.Value > right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThanOrEqual => new NumberExpression(left.Value >= right.Value ? 1UL : 0UL, typeTable.Int32),
-
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-        private static Expression CombineBinary(Operation op, DoubleExpression left, DoubleExpression right) => op switch
-        {
-            Operation.Plus => new DoubleExpression(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Minus => new DoubleExpression(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Multiply => new DoubleExpression(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Divide => new DoubleExpression(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.DivisionRem => new DoubleExpression(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.EqualsEquals => new NumberExpression(left.Value == right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.NotEquals => new NumberExpression(left.Value != right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThan => new NumberExpression(left.Value < right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThanOrEqual => new NumberExpression(left.Value <= right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThan => new NumberExpression(left.Value > right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThanOrEqual => new NumberExpression(left.Value >= right.Value ? 1UL : 0UL, typeTable.Int32),
-
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-        private static Expression CombineBinary(Operation op, NumberExpression left, DoubleExpression right) => op switch
-        {
-            Operation.Plus => new DoubleExpression(left.Value + right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Minus => new DoubleExpression(left.Value - right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Multiply => new DoubleExpression(left.Value * right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.Divide => new DoubleExpression(left.Value / right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-            Operation.DivisionRem => new DoubleExpression(left.Value % right.Value, GetCommonArithmeticType(left.Type, right.Type)),
-
-            Operation.EqualsEquals => new NumberExpression(left.Value == right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.NotEquals => new NumberExpression(left.Value != right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThan => new NumberExpression(left.Value < right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.LessThanOrEqual => new NumberExpression(left.Value <= right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThan => new NumberExpression(left.Value > right.Value ? 1UL : 0UL, typeTable.Int32),
-            Operation.GreaterThanOrEqual => new NumberExpression(left.Value >= right.Value ? 1UL : 0UL, typeTable.Int32),
-
-            _ => throw new ArgumentException($"Unexpected unary operation: {op}")
-        };
-
         private static bool IsExpression(TokenKind kind) => kind switch
         {
             TokenKind.Plus or TokenKind.Minus or TokenKind.Not or TokenKind.BitNot or PlusPlus or MinusMinus => true,
@@ -290,52 +169,52 @@ namespace Best_language.src.front
 
         private readonly Dictionary<TokenKind[], TypeSymbol> _types = new(new TokenKindSpanComparer())
         {
-            [[Bool]] = typeTable.Bool,
-            [[TokenKind.Void]] = typeTable.Void,
-            [[TokenKind.Enum]] = typeTable.Enum,
-            [[Struct]] = typeTable.Struct,
-            [[Union]] = typeTable.Union,
+            [[Bool]] = TypeTable.Bool,
+            [[TokenKind.Void]] = TypeTable.Void,
+            [[TokenKind.Enum]] = TypeTable.Enum,
+            [[Struct]] = TypeTable.Struct,
+            [[Union]] = TypeTable.Union,
 
-            [[TokenKind.Char]] = typeTable.Char,
-            [[Signed, TokenKind.Char]] = typeTable.Int8,
-            [[UnSigned, TokenKind.Char]] = typeTable.UInt8,
+            [[TokenKind.Char]] = TypeTable.Char,
+            [[Signed, TokenKind.Char]] = TypeTable.Int8,
+            [[UnSigned, TokenKind.Char]] = TypeTable.UInt8,
 
-            [[Short]] = typeTable.Int16,
-            [[Short, Int]] = typeTable.Int16,
-            [[Signed, Short]] = typeTable.Int16,
-            [[Signed, Short, Int]] = typeTable.Int16,
+            [[Short]] = TypeTable.Int16,
+            [[Short, Int]] = TypeTable.Int16,
+            [[Signed, Short]] = TypeTable.Int16,
+            [[Signed, Short, Int]] = TypeTable.Int16,
 
-            [[UnSigned, Short, Int]] = typeTable.UInt16,
-            [[UnSigned, Short]] = typeTable.UInt16,
+            [[UnSigned, Short, Int]] = TypeTable.UInt16,
+            [[UnSigned, Short]] = TypeTable.UInt16,
 
-            [[Int]] = typeTable.Int32,
-            [[Signed, Int]] = typeTable.Int32,
-            [[Signed]] = typeTable.Int32,
+            [[Int]] = TypeTable.Int32,
+            [[Signed, Int]] = TypeTable.Int32,
+            [[Signed]] = TypeTable.Int32,
 
-            [[UnSigned, Int]] = typeTable.UInt32,
-            [[UnSigned]] = typeTable.UInt32,
+            [[UnSigned, Int]] = TypeTable.UInt32,
+            [[UnSigned]] = TypeTable.UInt32,
 
-            [[Long]] = typeTable.Int32,
-            [[Long, Int]] = typeTable.Int32,
-            [[Signed, Long]] = typeTable.Int32,
-            [[Signed, Long, Int]] = typeTable.Int32,
+            [[Long]] = TypeTable.Int32,
+            [[Long, Int]] = TypeTable.Int32,
+            [[Signed, Long]] = TypeTable.Int32,
+            [[Signed, Long, Int]] = TypeTable.Int32,
 
-            [[UnSigned, Long]] = typeTable.UInt32,
-            [[UnSigned, Long, Int]] = typeTable.UInt32,
+            [[UnSigned, Long]] = TypeTable.UInt32,
+            [[UnSigned, Long, Int]] = TypeTable.UInt32,
 
-            [[Long, Long]] = typeTable.Int64,
-            [[Long, Long, Int]] = typeTable.Int64,
-            [[Signed, Long, Long]] = typeTable.Int64,
-            [[Signed, Long, Long, Int]] = typeTable.Int64,
+            [[Long, Long]] = TypeTable.Int64,
+            [[Long, Long, Int]] = TypeTable.Int64,
+            [[Signed, Long, Long]] = TypeTable.Int64,
+            [[Signed, Long, Long, Int]] = TypeTable.Int64,
 
-            [[UnSigned, Long, Long]] = typeTable.UInt64,
-            [[UnSigned, Long, Long, Int]] = typeTable.UInt64,
+            [[UnSigned, Long, Long]] = TypeTable.UInt64,
+            [[UnSigned, Long, Long, Int]] = TypeTable.UInt64,
 
-            [[Float]] = typeTable.Float,
+            [[Float]] = TypeTable.Float,
 
-            [[TokenKind.Double]] = typeTable.Double,
-            [[Long, TokenKind.Double]] = typeTable.Double,
-            [[TokenKind.Double, Long]] = typeTable.Double,
+            [[TokenKind.Double]] = TypeTable.Double,
+            [[Long, TokenKind.Double]] = TypeTable.Double,
+            [[TokenKind.Double, Long]] = TypeTable.Double,
 
         };
 
@@ -343,7 +222,7 @@ namespace Best_language.src.front
         {
             List<TokenKind> tmp = [];
 
-            if (Consume(Dot, Dot, Dot)) return (typeTable.Variadic, None, false);
+            if (Consume(Dot, Dot, Dot)) return (TypeTable.Variadic, None, false);
 
             TypeSymbolFlags flags = None;
 
@@ -370,9 +249,9 @@ namespace Best_language.src.front
 
             bool isDec = false;
 
-            if (res == typeTable.Enum) res = ParseEnum(out isDec);
-            else if (res == typeTable.Struct) res = ParseStruct(out isDec);
-            else if (res == typeTable.Union) res = ParseUnion(out isDec);
+            if (res == TypeTable.Enum) res = ParseEnum(out isDec);
+            else if (res == TypeTable.Struct) res = ParseStruct(out isDec);
+            else if (res == TypeTable.Union) res = ParseUnion(out isDec);
 
             return (res, flags, isDec); 
 
@@ -407,22 +286,22 @@ namespace Best_language.src.front
                     tmp.Add(_tokens[_idx++].kind);
                 }
 
-                if (isConst && tmp.Count == 0) res = typeTable.Int32;
+                if (isConst && tmp.Count == 0) res = TypeTable.Int32;
                 else if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out res!))
                     return (null, isUserType);
             }
 
-            if (CheckKind(TokenKind.Indent) && res == typeTable.Enum)
+            if (CheckKind(TokenKind.Indent) && res == TypeTable.Enum)
             {
                 res = new EnumTypeSymbol(_tokens[_idx++].val!, null!);
                 isUserType = true;
             }
-            else if (CheckKind(TokenKind.Indent) && res == typeTable.Struct)
+            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Struct)
             {
                 res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
                 isUserType = true;
             }
-            else if (CheckKind(TokenKind.Indent) && res == typeTable.Union)
+            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Union)
             {
                 res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
                 isUserType = true;
@@ -431,7 +310,7 @@ namespace Best_language.src.front
             while (Consume(TokenKind.Multiply))
             {
                 Consume(TokenKind.Const);
-                res = typeTable.GetPointer(res);
+                res = TypeTable.GetPointer(res);
             }
 
             List<int> sizes1 = [];
@@ -468,7 +347,7 @@ namespace Best_language.src.front
             while (outsidePointers != 0)
             {
                 outsidePointers--;
-                res = typeTable.GetPointer(res);
+                res = TypeTable.GetPointer(res);
             }
 
             for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes1[i], res);

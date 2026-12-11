@@ -264,13 +264,28 @@ namespace Best_language.src.back.Generators
                     Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
                     break;
 
+                case >= Operation.LessThan and <= Operation.NotEquals when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
+                    Compare(GetOpcodeFromOperationInt(binary.Op, true), l, r, GetX64Size(binary.Result.Type));
+                    break;
+
                 case >= Operation.LessThan and <= Operation.NotEquals:
                     Compare(GetOpcodeFromOperationInt(binary.Op), l, r, GetX64Size(binary.Result.Type));
+                    break;
+
+                case Operation.Divide when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
+                    Emit(new(X64Opcode.xor, X64Operand.Reg(X64Register.edx), X64Operand.Reg(X64Register.edx)));
+                    Emit(new(X64Opcode.div, X64Operand.Reg(r)));
                     break;
 
                 case Operation.Divide:
                     Emit(new(GetConvertor(l)));
                     Emit(new(X64Opcode.idiv, X64Operand.Reg(r)));
+                    break;
+
+                case Operation.DivisionRem when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
+                    Emit(new(X64Opcode.xor, X64Operand.Reg(X64Register.edx), X64Operand.Reg(X64Register.edx)));
+                    Emit(new(X64Opcode.div, X64Operand.Reg(r)));
+                    Emit(new(X64Opcode.mov, X64Operand.Reg(l), X64Operand.Reg(l + 2)));
                     break;
 
                 case Operation.DivisionRem:
@@ -284,10 +299,12 @@ namespace Best_language.src.back.Generators
                              X64Operand.Reg(X64Register.cl)));
                     break;
 
+                case Operation.RightShift when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
+                    Emit(new(X64Opcode.shr, X64Operand.Reg(l), X64Operand.Reg(X64Register.cl)));
+                    break;
+
                 case Operation.RightShift:
-                    Emit(new(X64Opcode.sar,
-                             X64Operand.Reg(l),
-                             X64Operand.Reg(X64Register.cl)));
+                    Emit(new(X64Opcode.sar, X64Operand.Reg(l), X64Operand.Reg(X64Register.cl)));
                     break;
 
                 default:
@@ -295,7 +312,7 @@ namespace Best_language.src.back.Generators
             }
         }
 
-        private static X64Opcode GetOpcodeFromOperationInt(Operation op) => op switch
+        private static X64Opcode GetOpcodeFromOperationInt(Operation op, bool unsigned = false) => op switch
         {
             Operation.PlusEquals or Operation.Plus => X64Opcode.add,
             Operation.MinusEquals or Operation.Minus => X64Opcode.sub,
@@ -304,10 +321,10 @@ namespace Best_language.src.back.Generators
             Operation.BitOrEquals or Operation.BitOr => X64Opcode.or,
             Operation.BitXorEquals or Operation.BitXor => X64Opcode.xor,
 
-            Operation.GreaterThan => X64Opcode.setg,
-            Operation.GreaterThanOrEqual => X64Opcode.setge,
-            Operation.LessThan => X64Opcode.setl,
-            Operation.LessThanOrEqual => X64Opcode.setle,
+            Operation.GreaterThan => unsigned ? X64Opcode.seta : X64Opcode.setg,
+            Operation.GreaterThanOrEqual => unsigned ? X64Opcode.setae : X64Opcode.setge,
+            Operation.LessThan => unsigned ? X64Opcode.setb : X64Opcode.setl,
+            Operation.LessThanOrEqual => unsigned ? X64Opcode.setbe : X64Opcode.setle,
             Operation.NotEquals => X64Opcode.setne,
             Operation.EqualsEquals => X64Opcode.sete,
 

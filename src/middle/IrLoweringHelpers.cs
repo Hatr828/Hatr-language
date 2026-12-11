@@ -64,7 +64,7 @@ namespace Best_language.src.middle
             var (right, rightOffset) = LowerAddress(ex);
 
             var left = NewIrValue(type);
-            var res = NewIrValue(_typeTable.GetPointer(type));
+            var res = NewIrValue(TypeTable.GetPointer(type));
 
             Emit(new IrUnary(Operation.ReferenceOf, left, res));
             Emit(new IrCopyAggregate(res, 0, right, rightOffset, type.Size));
@@ -78,7 +78,7 @@ namespace Best_language.src.middle
             var (right, rightOffset) = LowerAddress(ex);
 
             var left = NewIrValue(type);
-            var res = NewIrValue(_typeTable.GetPointer(type));
+            var res = NewIrValue(TypeTable.GetPointer(type));
 
             Emit(new IrUnary(Operation.ReferenceOf, left, res));
             Emit(new IrCopyAggregate(res, 0, right, rightOffset, type.Size));
@@ -116,7 +116,7 @@ namespace Best_language.src.middle
                 var copy = NewIrValue(ex.Type);
                 Emit(new IrDeclaration(copy, 16));
 
-                var address = NewIrValue(_typeTable.GetPointer(ex.Type));
+                var address = NewIrValue(TypeTable.GetPointer(ex.Type));
                 Emit(new IrUnary(Operation.ReferenceOf, copy, address));
                 Emit(new IrCopyAggregate(address, 0, source, 0, count));
                 return address;
@@ -125,10 +125,10 @@ namespace Best_language.src.middle
             {
                 intType = count switch
                 {
-                    1 => _typeTable.Int8,
-                    2 => _typeTable.Int16,
-                    4 => _typeTable.Int32,
-                    8 => _typeTable.Int64,
+                    1 => TypeTable.Int8,
+                    2 => TypeTable.Int16,
+                    4 => TypeTable.Int32,
+                    8 => TypeTable.Int64,
                     _ => throw new ArgumentException()
                 };
             }
@@ -142,9 +142,9 @@ namespace Best_language.src.middle
         {
             switch (expression)
             {
-                case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
+                case BoundVariableExpression variable when !_variables.ContainsKey(variable.Variable) && _fixups.globalVariables.TryGetValue(variable.Variable.Name, out var irGlobal):
                     {
-                        var address = NewIrValue(_typeTable.GetPointer(irGlobal.Type));
+                        var address = NewIrValue(TypeTable.GetPointer(irGlobal.Type));
                         Emit(new IrGlobalAddress(address, irGlobal.Name));
                         return (address, 0);
                     }
@@ -157,7 +157,7 @@ namespace Best_language.src.middle
                         }
 
                         var storage = ResolveVariable(variable.Variable);
-                        var address = NewIrValue(_typeTable.GetPointer(variable.Type));
+                        var address = NewIrValue(TypeTable.GetPointer(variable.Type));
 
                         Emit(new IrUnary(Operation.ReferenceOf, storage, address));
                         return (address, 0);
@@ -168,7 +168,7 @@ namespace Best_language.src.middle
                     }
                 case BoundFunctionExpression function:
                     {
-                        var res = NewIrValue(_typeTable.GetPointer(function.Type));
+                        var res = NewIrValue(TypeTable.GetPointer(function.Type));
                         Emit(new IrLoadFunc(function.FuncType.Name, res, function.IsImport));
                         return (res, 0);
                     }
@@ -176,7 +176,7 @@ namespace Best_language.src.middle
                 case BoundArrExpression arr:
                     {
                         var res = LowerExpression(arr);
-                        var address = NewIrValue(_typeTable.GetPointer(arr.Type));
+                        var address = NewIrValue(TypeTable.GetPointer(arr.Type));
 
                         Emit(new IrUnary(Operation.ReferenceOf, res, address));
                         return (address, 0);
@@ -205,13 +205,13 @@ namespace Best_language.src.middle
 
                         if (TypeTable.GetTypeSize(idx.Type) < 8)
                         {
-                            var idx64 = NewIrValue(_typeTable.Int64);
+                            var idx64 = NewIrValue(TypeTable.Int64);
                             Emit(new IrConversion(idx64, idx));
                             idx = idx64;
                         }
 
                         int sizeOf = TypeTable.GetTypeSize(arrayAccess.Type);
-                        var elAddress = NewIrValue(_typeTable.GetPointer(arrayAccess.Type));
+                        var elAddress = NewIrValue(TypeTable.GetPointer(arrayAccess.Type));
 
                         Emit(new IrIndexedAddress(elAddress, baseAddress, idx, sizeOf));
                         return (elAddress, baseOffset);

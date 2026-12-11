@@ -10,7 +10,6 @@ namespace Best_language.src.middle
     {
         private int _nextId;
         private int _nextLebelId;
-        private TypeTable _typeTable = null!;
         private readonly IrProgram _currentProgram = new();
         private readonly Dictionary<VariableSymbol, IrValue> _variables = [];
         private readonly Stack<string> _breaks = [];
@@ -21,9 +20,8 @@ namespace Best_language.src.middle
         private IrValue NewIrValue(TypeSymbol type) => new(_nextId++, type);
         private string NewLabelName(string name) => $"{name}_{_nextLebelId++}";
 
-        public IrProgram Lower(BoundProgram mainNode, TypeTable typeTable, Fixups fixup)
+        public IrProgram Lower(BoundProgram mainNode, Fixups fixup)
         {
-            _typeTable = typeTable;
             _fixups = fixup;
 
             foreach (var (_, global) in  _fixups.globalVariables_BoundTree) LowerGlobal(global);
@@ -172,7 +170,7 @@ namespace Best_language.src.middle
                     return EmitConstant(num.Value, num.Type);
                 case BoundBoolExpression ex:
                     return EmitConstant((ulong)(ex.Value ? 1 : 0), ex.Type);
-                case BoundVariableExpression variable when _fixups.globalVariables.TryGetValue(variable.Variable.Name, out _):
+                case BoundVariableExpression variable when !_variables.ContainsKey(variable.Variable) && _fixups.globalVariables.TryGetValue(variable.Variable.Name, out _):
                     {
                         var (address, offset) = LowerAddress(variable);
                         var res = NewIrValue(variable.Type);
@@ -230,7 +228,7 @@ namespace Best_language.src.middle
                     }
                 case BoundFunctionExpression function:
                     {
-                        var res = NewIrValue(_typeTable.GetPointer(function.Type));
+                        var res = NewIrValue(TypeTable.GetPointer(function.Type));
                         Emit(new IrLoadFunc(function.FuncType.Name, res, function.IsImport));
                         return res;
                     }
@@ -255,8 +253,8 @@ namespace Best_language.src.middle
 
                         var type = assignment.Type;
 
-                        var left = ConvertIrValue(oldVal, !isLeftPointer ? _typeTable.Int64 : type);
-                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? _typeTable.Int64 : type);
+                        var left = ConvertIrValue(oldVal, !isLeftPointer ? TypeTable.Int64 : type);
+                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? TypeTable.Int64 : type);
 
                         var res = NewIrValue(type);
                         Emit(new IrBinary(op, left, right, res));
@@ -363,7 +361,7 @@ namespace Best_language.src.middle
                         if (offset == 0 && unary.Type == address.Type) return address;
 
                         var res = NewIrValue(unary.Type);
-                        var tmp = EmitConstant((ulong)offset, _typeTable.Int64);
+                        var tmp = EmitConstant((ulong)offset, TypeTable.Int64);
 
                         Emit(new IrIndexedAddress(res, address, tmp, 1));
                         return res;
@@ -399,7 +397,7 @@ namespace Best_language.src.middle
                 case BoundArrExpression st when st.Type is ArrayTypeSymbol { Type: ArrayTypeSymbol innerType }:
                     {
                         var arr = NewIrValue(st.Type);
-                        var arrAddress = NewIrValue(_typeTable.GetPointer(st.Type));
+                        var arrAddress = NewIrValue(TypeTable.GetPointer(st.Type));
                         Emit(new IrUnary(Operation.ReferenceOf, arr, arrAddress));
 
                         int innerSize = TypeTable.GetTypeSize(innerType);
@@ -517,7 +515,7 @@ namespace Best_language.src.middle
                 var param = func.Params[i];
                 var type = param.Variable.Type;
 
-                var irType = PassIndirectly(type) ? _typeTable.GetPointer(type) : type;
+                var irType = PassIndirectly(type) ? TypeTable.GetPointer(type) : type;
 
                 var slot = NewIrValue(irType);
 

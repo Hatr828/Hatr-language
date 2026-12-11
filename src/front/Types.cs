@@ -105,35 +105,35 @@ namespace Best_language.src.front
         @byte = 1, word = 2, dword = 4, qword = 8,
     }
 
-    public class TypeTable
+    public static class TypeTable
     {
-        public VoidTypeSymbol Void { get; } = new();
-        public BoolTypeSymbol Bool { get; } = new();
-        public VariadicTypeSymbol Variadic { get; } = new();
+        public static VoidTypeSymbol Void { get; } = new();
+        public static BoolTypeSymbol Bool { get; } = new();
+        public static VariadicTypeSymbol Variadic { get; } = new();
 
-        public IntegerTypeSymbol Int8 { get; } = new("i8", TypeSize.@byte, true);
-        public IntegerTypeSymbol UInt8 { get; } = new("u8", TypeSize.@byte, false);
-        public IntegerTypeSymbol Int16 { get; } = new("i16", TypeSize.word, true);
-        public IntegerTypeSymbol UInt16 { get; } = new("u16", TypeSize.word, false);
-        public IntegerTypeSymbol Int32 { get; } = new("i32", TypeSize.dword, true);
-        public IntegerTypeSymbol UInt32 { get; } = new("u32", TypeSize.dword, false);
-        public IntegerTypeSymbol Int64 { get; } = new("i64", TypeSize.qword, true);
-        public IntegerTypeSymbol UInt64 { get; } = new("u64", TypeSize.qword, false);
+        public static IntegerTypeSymbol Int8 { get; } = new("i8", TypeSize.@byte, true);
+        public static IntegerTypeSymbol UInt8 { get; } = new("u8", TypeSize.@byte, false);
+        public static IntegerTypeSymbol Int16 { get; } = new("i16", TypeSize.word, true);
+        public static IntegerTypeSymbol UInt16 { get; } = new("u16", TypeSize.word, false);
+        public static IntegerTypeSymbol Int32 { get; } = new("i32", TypeSize.dword, true);
+        public static IntegerTypeSymbol UInt32 { get; } = new("u32", TypeSize.dword, false);
+        public static IntegerTypeSymbol Int64 { get; } = new("i64", TypeSize.qword, true);
+        public static IntegerTypeSymbol UInt64 { get; } = new("u64", TypeSize.qword, false);
 
-        public IntegerTypeSymbol Long { get; } = new("long", TypeSize.qword, true);
-        public IntegerTypeSymbol ULong { get; } = new("ulong", TypeSize.qword, false);
+        public static IntegerTypeSymbol Long { get; } = new("long", TypeSize.qword, true);
+        public static IntegerTypeSymbol ULong { get; } = new("ulong", TypeSize.qword, false);
 
-        public FloatTypeSymbol Float { get; } = new("float", TypeSize.dword);
-        public FloatTypeSymbol Double { get; } = new("double", TypeSize.qword);
+        public static FloatTypeSymbol Float { get; } = new("float", TypeSize.dword);
+        public static FloatTypeSymbol Double { get; } = new("double", TypeSize.qword);
 
-        public IntegerTypeSymbol Char { get; } = new("char", TypeSize.@byte, true);
-        public UndefineTypeSymbol Enum { get; } = new UndefineTypeSymbol("enum");
-        public UndefineTypeSymbol Struct { get; } = new UndefineTypeSymbol("struct");
-        public UndefineTypeSymbol Union { get; } = new UndefineTypeSymbol("union");
+        public static IntegerTypeSymbol Char { get; } = new("char", TypeSize.@byte, true);
+        public static UndefineTypeSymbol Enum { get; } = new UndefineTypeSymbol("enum");
+        public static UndefineTypeSymbol Struct { get; } = new UndefineTypeSymbol("struct");
+        public static UndefineTypeSymbol Union { get; } = new UndefineTypeSymbol("union");
 
-        private readonly Dictionary<TypeSymbol, PointerTypeSymbol> _pointers = [];
+        private static readonly Dictionary<TypeSymbol, PointerTypeSymbol> _pointers = [];
 
-        public PointerTypeSymbol GetPointer(TypeSymbol elementType)
+        public static PointerTypeSymbol GetPointer(TypeSymbol elementType)
         {
             if(!_pointers.TryGetValue(elementType, out var pointerType))
             {

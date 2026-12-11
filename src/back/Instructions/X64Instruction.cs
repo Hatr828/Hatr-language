@@ -25,7 +25,7 @@
         // 1 operands
         push, pop,
         not, neg,
-        idiv,
+        idiv, div,
         jnz, jz, jmp,
         call, 
         label,
@@ -41,9 +41,9 @@
         mov, movzx, movsxd, movsx,
         lea,
         or, and, xor,
-        shl, sar,
+        shl, sar, shr,
         cmp, test,
-        sub, add, shr,
+        sub, add,
 
         // varies
         imul,

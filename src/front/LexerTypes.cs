@@ -4,15 +4,18 @@ namespace Best_language.src.front
     {
         public TokenKind kind;
         public string? val;
+        public TokenInfo info;
 
-        public Token(TokenKind kind, string val)
+        public Token(TokenKind kind, string val, TokenInfo info)
         {
             this.kind = kind;
             this.val = val;
+            this.info = info;
         }
-        public Token(TokenKind kind)
+        public Token(TokenKind kind, TokenInfo info)
         {
             this.kind = kind;
+            this.info = info;
         }
 
         public override string ToString()
@@ -25,8 +28,19 @@ namespace Best_language.src.front
 
     }
 
+    public struct TokenInfo(int line, int ch, int count, int end, bool space)
+    {
+        public int Line = line;
+        public int Ch = ch;
+        public int Start = count;
+        public int End = end;
+        public bool LeadingSpace = space;
+    }
+
     public enum TokenKind : byte
     {
+        Hash, Define, Undef, NewLine,
+
         Typedef, Sizeof, CharLiteral,
         Arrow, Question,
 
@@ -85,6 +99,9 @@ namespace Best_language.src.front
     {
         public readonly static Dictionary<string, TokenKind> keywords = new()
         {
+            ["define"] = TokenKind.Define,
+            ["undef"] = TokenKind.Undef,
+
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,
 
@@ -170,6 +187,8 @@ namespace Best_language.src.front
 
         public readonly static Dictionary<char, TokenKind> chars = new()
         {
+            ['#'] = TokenKind.Hash,
+
             ['*'] = TokenKind.Multiply,
             ['+'] = TokenKind.Plus,
             ['-'] = TokenKind.Minus,
