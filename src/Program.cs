@@ -26,51 +26,32 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#define WIDTH 320
-#define WIDTH 320
-
-#define ALIAS LATER_VALUE
-#define LATER_VALUE 42
-
-#define EMPTY
-#define ZERO() 0
-
-#define ADD(a, b) ((a) + (b) + BASE)
-#define BASE 10
-
-#define DOUBLE(x) ((x) * 2)
-#define APPLY(f, x) f(x)
-#define WRAP(x) (x)
-
-#define NEXT() DOUBLE
-#define GET() NEXT
-#define DOUBLE_ALIAS DOUBLE
-
-#define TEXT(x) #x
-#define EXPAND_TEXT(x) TEXT(x)
-#define FORWARD(x) TEXT(x + 1)
-#define COMPACT(x) TEXT(a+x)
-
-#define JOIN(a, b) a ## b
-#define JOIN3(a, b, c) a ## b ## c
-#define EXPAND_JOIN(a, b) JOIN(a, b)
-
-#define SCREEN_WIDTH 640
-#define SCREEN_320 641
-#define NAME screen_ ## width
-
-#define PREFIX foo
-#define PREFIX_VALUE 73
-#define foo_VALUE 74
-
-#define VALUE (x)
-#define COMMENT_VALUE/**/(x)
-
-#define SELF SELF
+#define ENABLED
 
 int main(void)
 {
-    return 0;
+    int x = 0;
+
+#ifdef ENABLED
+#endif
+
+#ifdef UNKNOWN
+#else
+#endif
+
+#ifndef UNKNOWN
+    x += 1;
+#endif
+
+#ifdef UNKNOWN
+    return 1;
+#endif
+
+#ifdef ENABLED
+    x += 2;
+#endif
+
+    return x != 3;
 }
 ";
 #endif

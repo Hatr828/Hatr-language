@@ -39,7 +39,8 @@ namespace Best_language.src.front
 
     public enum TokenKind : byte
     {
-        Hash, Define, Undef, NewLine,
+        Hash, Define, Undef, IfDef, IfnDef, Elif, EndIf,
+        NewLine,
 
         Typedef, Sizeof, CharLiteral,
         Arrow, Question,
@@ -101,6 +102,10 @@ namespace Best_language.src.front
         {
             ["define"] = TokenKind.Define,
             ["undef"] = TokenKind.Undef,
+            ["ifdef"] = TokenKind.IfDef,
+            ["ifndef"] = TokenKind.IfnDef,
+            ["endif"] = TokenKind.EndIf,
+            ["elif"] = TokenKind.Elif,
 
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,

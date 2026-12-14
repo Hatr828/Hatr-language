@@ -1,13 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Numerics;
-using System.Reflection.Metadata;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
-
-namespace Best_language.src.front
+﻿namespace Best_language.src.front
 {
     public abstract class TypeSymbol(string name, bool isConst)
     {

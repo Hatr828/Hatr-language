@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Security;
-using System.Text;
-using static Best_language.src.front.PreProcessorTypes;
+﻿using System.Text;
 
 namespace Best_language.src.front
 {
@@ -12,6 +8,7 @@ namespace Best_language.src.front
         private string _code = "";
         private List<Token> _result = [];
         private Dictionary<string, Macro> _definitions = [];
+        private Stack<Conditional> _conditionals = [];
 
         private int _idx = 0;
 
@@ -21,9 +18,13 @@ namespace Best_language.src.front
             _definitions = [];
             _code = code;
             _idx = 0;
+            _conditionals = [];
+
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
 
             PreProcessCore();
+
+            if (_conditionals.Count > 0) throw new ArgumentException("Expected #endif");
 
             return _result;
         }
@@ -34,6 +35,35 @@ namespace Best_language.src.front
             { 
                 switch (_tokens[_idx].Token.kind)
                 {
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfDef:
+                        ParseIfDef(false);
+                        break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfnDef:
+                        ParseIfDef(true);
+                        break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.EndIf:
+                        Requires(TokenKind.Hash, TokenKind.EndIf);
+                        if (_conditionals.Count <= 0) throw new ArgumentException("Unexpected #endif");
+                        _conditionals.Pop();
+                        break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Else:
+                        Requires(TokenKind.Hash, TokenKind.Else, TokenKind.NewLine);
+
+                        if (_conditionals.Count <= 0) throw new ArgumentException("Unexpected #else");
+
+                        var tmp = _conditionals.Pop();
+                        if (tmp.ElseWas) throw new ArgumentException("Unknown second else");
+
+                        tmp.ElseWas = true;
+                        tmp.IsActive = tmp.ParentActive && !tmp.IsActive;
+
+                        _conditionals.Push(tmp);
+                        break;
+
+                    case var _ when _conditionals.Count > 0 && !_conditionals.Peek().IsActive:
+                        _idx++;
+                        break;
+
                     case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Define:
                         ParseDefinition();
                         break;
@@ -60,6 +90,35 @@ namespace Best_language.src.front
 
                 }
             }
+        }
+
+        private void ParseIf(bool isElif)
+        {
+            Requires(TokenKind.Hash, isElif ? TokenKind.If : TokenKind.Elif);
+
+            
+            Requires(TokenKind.NewLine);
+
+            bool isParentActive = _conditionals.Count <= 0 || _conditionals.Peek().IsActive;
+
+            
+        }
+
+        private void ParseIfDef(bool isNdef)
+        {
+            Requires(TokenKind.Hash, isNdef ? TokenKind.IfnDef : TokenKind.IfDef);
+
+            var name = Requires(true, TokenKind.Indent);
+            Requires(TokenKind.NewLine);
+
+            bool isParentActive = _conditionals.Count <= 0 || _conditionals.Peek().IsActive;
+            bool isActiveCurrent = isNdef ? !_definitions.ContainsKey(name) : _definitions.ContainsKey(name);
+
+            _conditionals.Push(new()
+            {
+                ParentActive = isParentActive,
+                IsActive = isActiveCurrent && isParentActive,
+            });
         }
 
         private void ParseDefinition()
@@ -92,7 +151,7 @@ namespace Best_language.src.front
             if (!_definitions.TryAdd(name, new Macro(@params, body))) _definitions[name] = new Macro(@params, body);
         }
 
-        public List<List<TokenExpansion>> ReadMacroArguments(List<TokenExpansion> tokens, ref int idx, int paramCount)
+        private List<List<TokenExpansion>> ReadMacroArguments(List<TokenExpansion> tokens, ref int idx, int paramCount)
         {
             idx++;
 
@@ -248,7 +307,7 @@ namespace Best_language.src.front
             return res;
         }
 
-        public bool TryExpandMacro(List<TokenExpansion> tokens, int idx)
+        private bool TryExpandMacro(List<TokenExpansion> tokens, int idx)
         {
             TokenExpansion current = tokens[idx];
             Token token = current.Token;

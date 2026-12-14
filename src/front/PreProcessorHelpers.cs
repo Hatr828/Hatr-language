@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace Best_language.src.front
+﻿namespace Best_language.src.front
 {
     public partial class PreProcessor
     {
