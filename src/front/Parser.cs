@@ -8,6 +8,7 @@ namespace Best_language.src.front
         private List<Token> _tokens = [];
         private ParserScopes _scopes = new();
         private List<AstNode> _result = new();
+        private bool _foldConstants = true;
         private int _idx;
 
         public ProgramNode GetAstNodes(List<Token> tokens)
@@ -471,7 +472,7 @@ namespace Best_language.src.front
                 left = new MemberAccessExpression(isArrow ? new UnaryExpression(Operation.Dereference, left) : left, name);
             }
 
-            while (_idx < _tokens.Count && _tokens[_idx].kind is not TokenKind.Question && !(_tokens[_idx].kind is >= TokenKind.SemiColon and <= TokenKind.LeftBracket || _tokens[_idx].kind is >=TokenKind.Equals and <= TokenKind.LeftShiftEquals))
+            while (_idx < _tokens.Count && _tokens[_idx].kind is not TokenKind.Question && !(_tokens[_idx].kind is >= TokenKind.SemiColon and <= TokenKind.LeftBracket || _tokens[_idx].kind is >=TokenKind.Equals and <= TokenKind.LeftShiftEquals || _tokens[_idx].kind is TokenKind.NewLine))
             {
                 if (_tokens[_idx].kind is TokenKind.PlusPlus or TokenKind.MinusMinus)
                 {
@@ -491,7 +492,25 @@ namespace Best_language.src.front
 
                 _idx++;
 
+                bool previusFold = _foldConstants;
+                bool shortCircuit = _foldConstants && left is NumberExpression num && (op is Operation.And && num.Value is 0 || op is Operation.Or && num.Value is not 0);
+
+                if (shortCircuit) _foldConstants = false;
+
                 var right = GetExpression(++opPriority);
+                _foldConstants = previusFold;
+
+                if (shortCircuit)
+                {
+                    left = new NumberExpression(op is Operation.Or ? 1UL : 0UL, TypeTable.Int32);
+                    continue;
+                }
+
+                if (!_foldConstants)
+                {
+                    left = new BinaryExpression(left, op, right);
+                    continue;
+                }
 
                 left = (left, right) switch
                 {
@@ -979,6 +998,25 @@ namespace Best_language.src.front
                 return new EnumDeclaration(@enum, []);
             }
             return new EmptyNode();
+        }
+
+        public bool PreprocessorExpresion(List<Token> tokens)
+        {
+            if (tokens.Count is 0) throw new ArgumentException("Expected not empty list");
+
+            _tokens = tokens;
+            _idx = 0;
+            _scopes = new();
+
+            _scopes.AddScope();
+
+            Expression expression = GetExpression();
+
+            _scopes.RemoveScope();
+
+            if (_idx + 1 != tokens.Count || expression is not NumberExpression num) throw new ArgumentException("Expected constant expression.");
+
+            return num.Value != 0;
         }
     }
 }

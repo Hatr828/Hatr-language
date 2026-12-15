@@ -35,17 +35,23 @@ namespace Best_language.src.front
             { 
                 switch (_tokens[_idx].Token.kind)
                 {
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfDef:
-                        ParseIfDef(false);
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfDef or TokenKind.IfnDef:
+                        ParseIfDef(_tokens[_idx + 1].Token.kind is TokenKind.IfDef ? false : true);
                         break;
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfnDef:
-                        ParseIfDef(true);
+
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.If:
+                        ParseIf();
                         break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Elif:
+                        ParseElif();
+                        break;
+
                     case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.EndIf:
                         Requires(TokenKind.Hash, TokenKind.EndIf);
                         if (_conditionals.Count <= 0) throw new ArgumentException("Unexpected #endif");
                         _conditionals.Pop();
                         break;
+
                     case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Else:
                         Requires(TokenKind.Hash, TokenKind.Else, TokenKind.NewLine);
 
@@ -55,7 +61,8 @@ namespace Best_language.src.front
                         if (tmp.ElseWas) throw new ArgumentException("Unknown second else");
 
                         tmp.ElseWas = true;
-                        tmp.IsActive = tmp.ParentActive && !tmp.IsActive;
+                        tmp.IsActive = tmp.ParentActive && !tmp.BranchTaken;
+                        tmp.BranchTaken |= tmp.IsActive;
 
                         _conditionals.Push(tmp);
                         break;
@@ -92,16 +99,85 @@ namespace Best_language.src.front
             }
         }
 
-        private void ParseIf(bool isElif)
+        private void ParseIf()
         {
-            Requires(TokenKind.Hash, isElif ? TokenKind.If : TokenKind.Elif);
-
-            
-            Requires(TokenKind.NewLine);
+            Requires(TokenKind.Hash, TokenKind.If);
 
             bool isParentActive = _conditionals.Count <= 0 || _conditionals.Peek().IsActive;
 
-            
+            if (!isParentActive)
+            {
+                while (_idx < _tokens.Count && !Consume(TokenKind.NewLine)) _idx++;
+
+                _conditionals.Push(new());
+                return;
+            }
+
+            List<TokenExpansion> body = GetBody(true);
+            body.Add(new(new(TokenKind.NewLine, default)));
+
+            List<Token> conditionTokens = [];
+
+            foreach (var item in ExpandTokens(body))
+            {
+                Token token = item.Token;
+
+                if (token.kind is TokenKind.Indent) token = new Token(TokenKind.Number, "0", token.info);
+
+                conditionTokens.Add(token);
+            }
+
+            bool condition = new Parser().PreprocessorExpresion(conditionTokens);
+
+            _conditionals.Push(new()
+            {
+                ParentActive = true,
+                IsActive = condition,
+                BranchTaken = condition,
+            });
+        }
+
+        private void ParseElif()
+        {
+            Requires(TokenKind.Hash, TokenKind.Elif);
+
+            if (_conditionals.Count is 0) throw new ArgumentException("Unexpected #elif");
+
+            Conditional conditional = _conditionals.Pop();
+
+            if (conditional.ElseWas) throw new ArgumentException("Unexpected #elif after #else");
+
+            if (!conditional.ParentActive || conditional.BranchTaken)
+            {
+                while (_idx < _tokens.Count && !Consume(TokenKind.NewLine)) _idx++;
+
+                conditional.IsActive = false;
+                _conditionals.Push(conditional);
+                return;
+            }
+
+            List<TokenExpansion> body = GetBody(true);
+            body.Add(new(new(TokenKind.NewLine, default)));
+
+            List<Token> conditionTokens = [];
+
+            foreach (var item in ExpandTokens(body))
+            {
+                Token token = item.Token;
+
+                if (token.kind is TokenKind.Indent) token = new Token(TokenKind.Number, "0", token.info);
+
+                conditionTokens.Add(token);
+            }
+
+            bool condition = new Parser().PreprocessorExpresion(conditionTokens);
+
+            bool isParentActive = _conditionals.Count <= 0 || conditional.IsActive;
+
+            conditional.IsActive = condition;
+            conditional.BranchTaken |= condition;
+
+            _conditionals.Push(conditional);
         }
 
         private void ParseIfDef(bool isNdef)
@@ -112,13 +188,41 @@ namespace Best_language.src.front
             Requires(TokenKind.NewLine);
 
             bool isParentActive = _conditionals.Count <= 0 || _conditionals.Peek().IsActive;
-            bool isActiveCurrent = isNdef ? !_definitions.ContainsKey(name) : _definitions.ContainsKey(name);
+            bool condition = isNdef ? !_definitions.ContainsKey(name) : _definitions.ContainsKey(name);
 
             _conditionals.Push(new()
             {
                 ParentActive = isParentActive,
-                IsActive = isActiveCurrent && isParentActive,
+                IsActive = condition && isParentActive,
+                BranchTaken = condition && isParentActive,
             });
+        }
+
+        private List<TokenExpansion> GetBody(bool withDefined)
+        {
+            List<TokenExpansion> body = [];
+            while (!Consume(TokenKind.NewLine))
+            {
+                TokenExpansion item = _tokens[_idx++];
+
+                if (withDefined && item.Token.kind is TokenKind.Indent && item.Token.val is "defined")
+                {
+                    bool hasParen = Consume(TokenKind.RightParen);
+
+                    string name = Requires(true, TokenKind.Indent);
+
+                    if (hasParen) Requires(TokenKind.LeftParen);
+
+                    string val = _definitions.ContainsKey(name) ? "1" : "0";
+
+                    body.Add(new(new(TokenKind.Number, val, item.Token.info)));
+                }
+                else
+                {
+                    body.Add(item);
+                }
+            }
+            return body;
         }
 
         private void ParseDefinition()

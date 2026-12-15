@@ -26,32 +26,47 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#define ENABLED
+#define EMPTY
+#define ZERO 0
+#define ALIAS UNKNOWN
+#define FUNC(x) (x)
 
 int main(void)
 {
-    int x = 0;
-
-#ifdef ENABLED
-#endif
-
-#ifdef UNKNOWN
-#else
-#endif
-
-#ifndef UNKNOWN
-    x += 1;
-#endif
-
-#ifdef UNKNOWN
+#if !defined(EMPTY)
     return 1;
 #endif
 
-#ifdef ENABLED
-    x += 2;
+#if !defined ZERO
+    return 2;
 #endif
 
-    return x != 3;
+#if !defined(ALIAS)
+    return 3;
+#endif
+
+#if defined(UNKNOWN)
+    return 4;
+#endif
+
+#if 0 && (1 / 0)
+#endif
+
+#if !defined(FUNC)
+    return 5;
+#endif
+
+#if defined(ZERO) && ZERO != 0
+    return 6;
+#endif
+
+#undef EMPTY
+
+#if defined(EMPTY)
+    return 7;
+#endif
+
+    return 0;
 }
 ";
 #endif
