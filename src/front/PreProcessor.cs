@@ -5,20 +5,23 @@ namespace Best_language.src.front
     public partial class PreProcessor
     {
         private List<TokenExpansion> _tokens = [];
-        private string _code = "";
+        private string? _currentPath = "";
         private List<Token> _result = [];
         private Dictionary<string, Macro> _definitions = [];
         private Stack<Conditional> _conditionals = [];
 
+        private int _includeDepth = 0;
+        private const int MaxIncludeDepth = 128;
+
         private int _idx = 0;
 
-        public List<Token> PreProcess(List<Token> tokens, string code)
+        public List<Token> PreProcess(List<Token> tokens, string code, string path)
         {
             _result = [];
             _definitions = [];
-            _code = code;
             _idx = 0;
             _conditionals = [];
+            _currentPath = path;
 
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
 
@@ -71,6 +74,10 @@ namespace Best_language.src.front
                         _idx++;
                         break;
 
+                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Include:
+                        ParseInclude();
+                        break;
+
                     case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Define:
                         ParseDefinition();
                         break;
@@ -90,6 +97,10 @@ namespace Best_language.src.front
                             break;
                         }
 
+                    case TokenKind.Hash:
+                        _idx++;
+                        break;
+
                     default:
                         if (Consume(TokenKind.NewLine)) break;
                         _result.Add(_tokens[_idx++].Token);
@@ -97,6 +108,22 @@ namespace Best_language.src.front
 
                 }
             }
+        }
+
+        private void ParseInclude()
+        {
+            Requires(TokenKind.Hash, TokenKind.Include);
+            var body = GetBody(false);
+
+            if (body.Count > 0 && body[0].Token.kind is not (TokenKind.String or TokenKind.LessThan))
+            {
+                body = ExpandTokens(body);
+            }
+
+            var (headerName, quated) = GetIncludeName(body);
+            var (path, code) = ReadInclude(headerName, quated, _currentPath);
+
+            ProcessFile(new Lexer(code).GetTokens(), code, path);
         }
 
         private void ParseIf()
@@ -113,7 +140,7 @@ namespace Best_language.src.front
                 return;
             }
 
-            List<TokenExpansion> body = GetBody(true);
+            var body = GetBody(true);
             body.Add(new(new(TokenKind.NewLine, default)));
 
             List<Token> conditionTokens = [];
@@ -156,7 +183,7 @@ namespace Best_language.src.front
                 return;
             }
 
-            List<TokenExpansion> body = GetBody(true);
+            var body = GetBody(true);
             body.Add(new(new(TokenKind.NewLine, default)));
 
             List<Token> conditionTokens = [];
@@ -323,8 +350,8 @@ namespace Best_language.src.front
                         TokenExpansion left = body[^1];
                         TokenExpansion firstRight = right[0];
 
-                        string lText = left.Token.val is not null && left.Token.kind is TokenKind.String or TokenKind.Indent ? left.Token.val : _code[left.Token.info.Start..left.Token.info.End];
-                        string rText = firstRight.Token.val is not null && firstRight.Token.kind is TokenKind.String or TokenKind.Indent ? firstRight.Token.val : _code[firstRight.Token.info.Start..firstRight.Token.info.End];
+                        string lText = left.Token.val is not null && left.Token.kind is TokenKind.String or TokenKind.Indent ? left.Token.val : left.Token.info.SourceCode[left.Token.info.Start..left.Token.info.End];
+                        string rText = firstRight.Token.val is not null && firstRight.Token.kind is TokenKind.String or TokenKind.Indent ? firstRight.Token.val : firstRight.Token.info.SourceCode[firstRight.Token.info.Start..firstRight.Token.info.End];
 
                         var pastedTokens = new Lexer(lText + rText).GetTokens();
 
@@ -365,7 +392,7 @@ namespace Best_language.src.front
                         if (text.Length > 0 && (pendingSpace || item.Token.info.LeadingSpace))
                             text.Append(' ');
 
-                        if (item.Token.kind is TokenKind.CharLiteral or TokenKind.String || item.Token.val is null) text.Append(_code.AsSpan(item.Token.info.Start, item.Token.info.End - item.Token.info.Start));
+                        if (item.Token.kind is TokenKind.CharLiteral or TokenKind.String || item.Token.val is null) text.Append(item.Token.info.SourceCode.AsSpan(item.Token.info.Start, item.Token.info.End - item.Token.info.Start));
                         else text.Append(item.Token.val!);
 
                         pendingSpace = false;

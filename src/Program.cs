@@ -19,6 +19,7 @@ namespace Best_language.src
             Console.SetOut(output);
 
             string code;
+            string? path = null;
 
             if (args.Length <= 0)
             {
@@ -26,54 +27,23 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#define EMPTY
-#define ZERO 0
-#define ALIAS UNKNOWN
-#define FUNC(x) (x)
+#include <winapifamily.h>
 
 int main(void)
 {
-#if !defined(EMPTY)
+#ifndef WINAPI_FAMILY_DESKTOP_APP
     return 1;
+#else
+    return WINAPI_FAMILY_DESKTOP_APP != 100 ? 2 : 0;
 #endif
-
-#if !defined ZERO
-    return 2;
-#endif
-
-#if !defined(ALIAS)
-    return 3;
-#endif
-
-#if defined(UNKNOWN)
-    return 4;
-#endif
-
-#if 0 && (1 / 0)
-#endif
-
-#if !defined(FUNC)
-    return 5;
-#endif
-
-#if defined(ZERO) && ZERO != 0
-    return 6;
-#endif
-
-#undef EMPTY
-
-#if defined(EMPTY)
-    return 7;
-#endif
-
-    return 0;
 }
 ";
 #endif
             }
             else
             {
-                code = GetCodeFromFile(args[0]);
+                path = args[0];
+                code = GetCodeFromFile(path);
             }
 
             Console.WriteLine(code);
@@ -95,7 +65,7 @@ int main(void)
             sw.Restart();
 
             PreProcessor preProcessor = new();
-            var tokens2 = preProcessor.PreProcess(tokens, code);
+            var tokens2 = preProcessor.PreProcess(tokens, code, path ?? AppContext.BaseDirectory);
 
             sw.Stop();
             Console.WriteLine($"PreProcessor done in: {sw.ElapsedTicks} ticks");

@@ -28,18 +28,19 @@ namespace Best_language.src.front
 
     }
 
-    public struct TokenInfo(int line, int ch, int count, int end, bool space)
+    public struct TokenInfo(int line, int ch, int count, int end, bool space, string sourceCode)
     {
         public int Line = line;
         public int Ch = ch;
         public int Start = count;
         public int End = end;
         public bool LeadingSpace = space;
+        public string SourceCode = sourceCode;
     }
 
     public enum TokenKind : byte
     {
-        Hash, Define, Undef, IfDef, IfnDef, Elif, EndIf,
+        Hash, Define, Undef, IfDef, IfnDef, Elif, EndIf, Include,
         NewLine,
 
         Typedef, Sizeof, CharLiteral,
@@ -106,6 +107,7 @@ namespace Best_language.src.front
             ["ifndef"] = TokenKind.IfnDef,
             ["endif"] = TokenKind.EndIf,
             ["elif"] = TokenKind.Elif,
+            ["include"] = TokenKind.Include,
 
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,

@@ -25,9 +25,12 @@ namespace Best_language.src.front
             }
         }
         private int _tmpLine;
-
         private int _tmpIdx;
         private int _tmpCh;
+
+
+        private TokenInfo _info => new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace, _code);
+
         private readonly Dictionary<string, TokenKind> _keywords;
         private readonly Dictionary<string, TokenKind> _literalsEndings;
 
@@ -73,7 +76,7 @@ namespace Best_language.src.front
                 if (temp is '\n')
                 {
                     _line++;
-                    res.Add(new(TokenKind.NewLine, new(_line, _ch, _idx, _idx + 1, _leadingSpace)));
+                    res.Add(new(TokenKind.NewLine, new(_line, _ch, _idx, _idx + 1, _leadingSpace, _code)));
                     _idx++;
                     _ch = 0;
                     continue;
@@ -82,7 +85,7 @@ namespace Best_language.src.front
                 {
                     if (temp is 'L')
                     {
-                        res.Add(new(TokenKind.L, new(_line, _ch, _idx, _idx + 1, _leadingSpace)));
+                        res.Add(new(TokenKind.L, new(_line, _ch, _idx, _idx + 1, _leadingSpace, _code)));
                         _idx++;
                     }
 
@@ -92,14 +95,14 @@ namespace Best_language.src.front
                     char num = GetChar();
                     _idx++;
 
-                    res.Add(new Token(TokenKind.CharLiteral, num.ToString(), new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                    res.Add(new Token(TokenKind.CharLiteral, num.ToString(), _info));
                     continue;
                 }
                 if (temp is '\"' || (temp is 'L' && _code[_idx + 1] is '\"'))
                 {
                     if (temp is 'L')
                     {
-                        res.Add(new(TokenKind.L, new(_line, _ch, _idx, _idx + 1, _leadingSpace)));
+                        res.Add(new(TokenKind.L, new(_line, _ch, _idx, _idx + 1, _leadingSpace, _code)));
                         _idx++;
                     }
 
@@ -109,7 +112,7 @@ namespace Best_language.src.front
                     ReadOnlySpan<char> s = GetString();
                     _idx++;
 
-                    res.Add(new Token(TokenKind.String, s.ToString(), new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                    res.Add(new Token(TokenKind.String, s.ToString(), _info));
                     continue;
                 }
                 if (temp is '/' && _code[_idx + 1] is '*')
@@ -135,17 +138,17 @@ namespace Best_language.src.front
                         num += GetNumber();
                     } while (TrySkipLineSplice());
 
-                    res.Add(new Token(TokenKind.Number, num, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                    res.Add(new Token(TokenKind.Number, num, _info));
 
                     if (_idx < _code.Length && _literalsEndings.TryGetValue(_code[_idx].ToString(), out var token3) && token3 is TokenKind.X or TokenKind.B)
                     {
-                        res.Add(new Token(token3, new(_line, _ch, _idx, _idx + 1, _leadingSpace)));
+                        res.Add(new Token(token3, new(_line, _ch, _idx, _idx + 1, _leadingSpace, _code)));
                         _idx++;
 
                         PreserveInfo();
 
                         ReadOnlySpan<char> hex = GetHex();
-                        res.Add(new Token(TokenKind.Number, hex.ToString(), new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                        res.Add(new Token(TokenKind.Number, hex.ToString(), _info));
                     }
 
                     PreserveInfo();
@@ -154,7 +157,7 @@ namespace Best_language.src.front
 
                     if (_literalsEndings.TryGetValue(word2.ToString(), out var token2))
                     {
-                        res.Add(new Token(token2, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                        res.Add(new Token(token2, _info));
                         _idx = idx;
                     }
 
@@ -185,22 +188,22 @@ namespace Best_language.src.front
                         if (first is '<' or '>' && second == first && TryReadLogicalChar(ref lookahead, out char third) && third is '=')
                         {
                             _idx = lookahead;
-                            res.Add(new(first is '<' ? TokenKind.LeftShiftEquals : TokenKind.RightShiftEquals, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                            res.Add(new(first is '<' ? TokenKind.LeftShiftEquals : TokenKind.RightShiftEquals, _info));
                             continue;
                         }
                         if (_doubleChars.TryGetValue(first + "" + second, out TokenKind token1))
                         {
                             _idx = afterSec;
-                            res.Add(new(token1, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                            res.Add(new(token1, _info));
                             continue;
                         }
                     }
 
                     if (_chars.TryGetValue(temp, out TokenKind token2))
                     {
-                        res.Add(new(token2, new(_tmpLine, _tmpCh, _tmpIdx, _idx + 1, _leadingSpace)));
+                        res.Add(new(token2, new(_tmpLine, _tmpCh, _tmpIdx, _idx + 1, _leadingSpace, _code)));
                     }
-                    else throw new ArgumentException($"Unknown token: " + temp); //+ $"\n span: {_code[(_idx-20)..(_idx+20)]}");
+                    else throw new ArgumentException($"Unknown token: " + temp); //+ $"\n span: {_currentCode[(_idx-20)..(_idx+20)]}");
                     _idx++;
                     continue;
                 }
@@ -210,17 +213,17 @@ namespace Best_language.src.front
                     if (_specialKeywords.TryGetValue((word.ToString(), secondWord.ToString()), out TokenKind token2))
                     {
                         _idx = idx;
-                        res.Add(new(token2, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                        res.Add(new(token2, _info));
                         continue;
                     }
                 }
                 if (_keywords.TryGetValue(word, out TokenKind token))
                 {
-                    res.Add(new(token, new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                    res.Add(new(token, _info));
                     continue;
                 }
 
-                res.Add(new Token(TokenKind.Indent, word.ToString(), new(_tmpLine, _tmpCh, _tmpIdx, _idx, _leadingSpace)));
+                res.Add(new Token(TokenKind.Indent, word.ToString(), _info));
             }
 
             return res;

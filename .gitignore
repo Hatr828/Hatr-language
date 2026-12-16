@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+####
+!/src/libc/**/*_i.c
+!/src/libc/**/*_p.c

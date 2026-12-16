@@ -8,4 +8,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+	<None Update="src/libc/**/*"
+	      CopyToOutputDirectory="PreserveNewest"
+		  CopyToPublishDirectory="PreserveNewest"/>
+   </ItemGroup>
+
 </Project>
