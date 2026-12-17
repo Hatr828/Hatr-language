@@ -52,19 +52,21 @@
         public Dictionary<string, ulong> Members { get; } = [];
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class UnionTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
+    public class UnionTypeSymbol(string? name, int size, int alignment, int pack, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
         public int Size { get; set; } = size;
+        public int AlignmentPack { get; set; } = pack;
         public int Alignment { get; set; } = alignment;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
     public class VariadicTypeSymbol() : TypeSymbol("variadic", false);
-    public class StructTypeSymbol(string? name, int size, int alignment, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
+    public class StructTypeSymbol(string? name, int size, int alignment, int pack, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
     {
         public List<FieldType> Fields { get; } = fields;
         public int Size { get; set; } = size;
+        public int AlignmentPack { get; set; } = pack;
         public int Alignment { get; set; } = alignment;
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";

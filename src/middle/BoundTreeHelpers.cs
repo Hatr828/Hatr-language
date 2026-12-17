@@ -457,7 +457,7 @@ namespace Best_language.src.middle
 
                         foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type, item);
 
-                        var size = GetSizeForStruct(@struct.Fields, out int alignment);
+                        var size = GetSizeForStruct(@struct.Fields, @struct.AlignmentPack, out int alignment);
                         @struct.Size = size;
                         @struct.Alignment = alignment;
 
@@ -484,7 +484,7 @@ namespace Best_language.src.middle
 
                     foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type, item);
 
-                    var size = GetSizeForStruct(@struct.Fields, out int alignment);
+                    var size = GetSizeForStruct(@struct.Fields, @struct.AlignmentPack, out int alignment);
                     @struct.Size = size;
                     @struct.Alignment = alignment;
 
@@ -517,7 +517,7 @@ namespace Best_language.src.middle
 
                         foreach (var item in union.Fields) item.Type = ResolveType(item.Type, item);
 
-                        var size = GetSizeForUnion(union.Fields, out int alignment);
+                        var size = GetSizeForUnion(union.Fields, union.AlignmentPack, out int alignment);
                         union.Size = size;
                         union.Alignment = alignment;
 
@@ -542,7 +542,7 @@ namespace Best_language.src.middle
 
                     foreach (var item in union.Fields) item.Type = ResolveType(item.Type, item);
 
-                    var size = GetSizeForUnion(union.Fields, out int alignment);
+                    var size = GetSizeForUnion(union.Fields, union.AlignmentPack, out int alignment);
                     union.Size = size;
                     union.Alignment = alignment;
 
@@ -605,14 +605,17 @@ namespace Best_language.src.middle
             return false;
         }
 
-        private static int GetSizeForStruct(List<FieldType> fields, out int structAlignment)
+        private static int GetSizeForStruct(List<FieldType> fields, int packAlignment, out int structAlignment)
         {
             int offset = 0;
             structAlignment = 1;
 
+            if (packAlignment is -1) throw new ArgumentException();
+
             foreach (var field in fields)
             {
                 int alignment = GetTypeAlignment(field.Type);
+                if (packAlignment != 0) alignment = Math.Min(alignment, packAlignment);
 
                 offset = (offset + alignment - 1) & ~(alignment -1);
                 field.Offset = offset;
@@ -624,14 +627,17 @@ namespace Best_language.src.middle
             return (offset + structAlignment - 1) & ~(structAlignment - 1);
         }
 
-        private static int GetSizeForUnion(List<FieldType> fields, out int unionAlignment)
+        private static int GetSizeForUnion(List<FieldType> fields, int packAlignment, out int unionAlignment)
         {
             int size = 0;
             unionAlignment = 1;
 
+            if (packAlignment is -1) throw new ArgumentException();
+
             foreach (var field in fields)
             {
                 int alignment = GetTypeAlignment(field.Type);
+                if (packAlignment != 0) alignment = Math.Min(alignment, packAlignment);
 
                 size = (size + alignment - 1) & ~(alignment - 1);
                 field.Offset = 0;

@@ -298,12 +298,12 @@ namespace Best_language.src.front
             }
             else if (CheckKind(TokenKind.Indent) && res == TypeTable.Struct)
             {
-                res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
+                res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, null!);
                 isUserType = true;
             }
             else if (CheckKind(TokenKind.Indent) && res == TypeTable.Union)
             {
-                res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, null!);
+                res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, null!);
                 isUserType = true;
             }
 

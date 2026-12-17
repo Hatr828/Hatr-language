@@ -10,7 +10,9 @@ namespace Best_language.src.front
         private string? _currentPath = "";
         private List<Token> _result = [];
         private Dictionary<string, Macro> _definitions = [];
+        private readonly HashSet<string> _bannedDefinitions = ["__STDC__", "__DATE__", "__TIME__", "__LINE__", "__FILE__"];
         private Stack<Conditional> _conditionals = [];
+        private Stack<(string? label, string val)> _packs = [];
 
         private int _includeDepth = 0;
         private const int MaxIncludeDepth = 128;
@@ -25,11 +27,14 @@ namespace Best_language.src.front
         {
             _result = [];
             _definitions = [];
+            _packs = [];
             _idx = 0;
             _conditionals = [];
             _currentPath = path;
             _logicalPath = null;
             _lineOffset = 0;
+            _packs.Clear();
+            _packs.Push((null, "0"));
 
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
 
@@ -100,6 +105,18 @@ namespace Best_language.src.front
                         _idx++;
                         break;
 
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "pragma" } && _tokens[_idx + 2].Token is { kind: TokenKind.Indent, val: "pack" }:
+                        ParsePragmaPack();
+                        break;
+
+                    case TokenKind.RightBrace:
+                        {
+                            Token token = _tokens[_idx++].Token;
+                            token.val = _packs.Peek().val;
+                            _result.Add(token);
+                            break;
+                        }
+
                     case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "error" }:
                         int Start = _tokens[_idx += 2].Token.info.Start;
                         while (!Consume(TokenKind.NewLine)) _idx++;
@@ -115,11 +132,13 @@ namespace Best_language.src.front
                         break;
 
                     case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "define" }:
+                        if (_bannedDefinitions.Contains(_tokens[_idx + 2].Token.val ?? "")) throw new ArgumentException($"Cannot define {_tokens[_idx + 1].Token.val}");
                         ParseDefinition();
                         break;
 
                     case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "undef" }:
                         {
+                            if (_bannedDefinitions.Contains(_tokens[_idx + 2].Token.val ?? "")) throw new ArgumentException($"Cannot undef {_tokens[_idx + 1].Token.val}");
                             _idx += 2;
                             string name = Requires(true, TokenKind.Indent);
 
@@ -141,8 +160,67 @@ namespace Best_language.src.front
                         if (Consume(TokenKind.NewLine)) break;
                         _result.Add(_tokens[_idx++].Token);
                         break;
-
                 }
+            }
+        }
+
+        private void ParsePragmaPack()
+        {
+            _idx += 3;
+            var body = ExpandTokens(GetBody(false));
+
+            if (body.Count < 2 || body[0].Token.kind is not TokenKind.RightParen || body[^1].Token.kind is not TokenKind.LeftParen) throw new ArgumentException("Invalid #param syntax");
+            if (body.Count is 2)
+            {
+                _packs.Push((_packs.Pop().label, "0"));
+                return;
+            }
+
+            Token command = body[1].Token;
+
+            if (command.kind is TokenKind.Number)
+            {
+                if (body.Count is not 3) throw new ArgumentException("Invalid #param syntax");
+                _packs.Push((_packs.Pop().label, command.val!));
+                return;
+            }
+
+            if (command is not { kind: TokenKind.Indent, val: "pop" or "push" } || body.Count is not (3 or 5 or 7)) throw new ArgumentException("Invalid #param syntax");
+
+            string? label = null;
+            string? pack = null;
+
+            if (body.Count >= 5)
+            {
+                if (body[2].Token.kind is not TokenKind.Comma) throw new ArgumentException("Invalid #param syntax");
+
+                Token argument = body[3].Token;
+
+                if (argument.kind is TokenKind.Indent) label = argument.val!;
+                else if (argument.kind is TokenKind.Number) pack = argument.val!;
+                else throw new ArgumentException("Invalid #param syntax");
+            }
+
+            if (body.Count is 7)
+            {
+                if (label is null || body[4].Token.kind is not TokenKind.Comma) throw new ArgumentException("Invalid #param syntax");
+                pack = body[5].Token.val!;
+            }
+
+            if (command.val is "push")
+            {
+                _packs.Push((label, pack ?? _packs.Peek().val));
+            }
+            else
+            {
+                if (!_packs.Any(x => x.label == label)) { }
+                else
+                {
+                    while (_packs.Peek().label != label) _packs.Pop();
+                }
+                _packs.Pop();
+
+                if (pack is not null) _packs.Push((_packs.Pop().label, pack));
             }
         }
 

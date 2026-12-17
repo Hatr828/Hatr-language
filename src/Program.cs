@@ -27,24 +27,27 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#define NUMBER 010
-#define HERE __LINE__
+#pragma pack(push, 1)
+
+struct Outer {
+    char tag;
+
+    union Inner {
+        int n;
+        char bytes[5];
+    } value;
+};
+
+#pragma pack(pop)
 
 int main(void)
 {
-#line NUMBER ""virtual.c""
-    int first = HERE;
+    struct Outer obj;
 
-    int second = __LINE__;
-
-#line 80
-    int third = __LINE__;
-    const char *file = __FILE__;
-
-    if (first != 10 || second != 12 || third != 80)
+    if (sizeof(obj.value) != 5)
         return 1;
 
-    if (file[0] != 'v')
+    if (sizeof(obj) != 6)
         return 2;
 
     return 0;

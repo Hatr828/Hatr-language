@@ -737,11 +737,12 @@ namespace Best_language.src.front
             if (CheckKind(TokenKind.RightBrace))
             {
                 isDeclaration = true;
+                int pack = int.Parse(_tokens[_idx].val!, CultureInfo.InvariantCulture);
                 var fields = ParseFields();
 
-                return new(structName, -1, -1, fields);
+                return new(structName, -1, -1, pack, fields);
             }
-            return new(structName, -1, -1, []);
+            return new(structName, -1, -1, -1, []);
         }
 
         private List<FieldType> ParseFields()
@@ -873,11 +874,12 @@ namespace Best_language.src.front
             if (CheckKind(TokenKind.RightBrace))
             {
                 isDeclaration = true;
+                int pack = int.Parse(_tokens[_idx].val!, CultureInfo.InvariantCulture);
                 var fields = ParseFields();
 
-                return new(unionName, -1, -1, fields);
+                return new(unionName, -1, -1, pack, fields);
             }
-            return new(unionName, -1, -1, []);
+            return new(unionName, -1, -1, -1, []);
         }
 
         private Statement ParseFunction(TypeSymbol baseType, TypeSymbolFlags flags)
