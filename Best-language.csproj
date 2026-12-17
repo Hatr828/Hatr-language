@@ -6,12 +6,14 @@
     <RootNamespace>Best_language</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+	<DefaultItemExcludes>$(DefaultItemExcludes);src/libc/**/*</DefaultItemExcludes>
   </PropertyGroup>
 
-  <ItemGroup>
-	<None Update="src/libc/**/*"
-	      CopyToOutputDirectory="PreserveNewest"
-		  CopyToPublishDirectory="PreserveNewest"/>
-   </ItemGroup>
-
+  <Target Name="AddFiles" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBultd)' != 'true'">	
+     <ItemGroup>
+	   <None Include="src/libc/**/*"
+	         CopyToOutputDirectory="PreserveNewest"
+		     CopyToPublishDirectory="PreserveNewest"/>
+       </ItemGroup>
+   </Target>
 </Project>

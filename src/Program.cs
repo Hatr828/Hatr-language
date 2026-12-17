@@ -27,15 +27,27 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#include <winapifamily.h>
+#define NUMBER 010
+#define HERE __LINE__
 
 int main(void)
 {
-#ifndef WINAPI_FAMILY_DESKTOP_APP
-    return 1;
-#else
-    return WINAPI_FAMILY_DESKTOP_APP != 100 ? 2 : 0;
-#endif
+#line NUMBER ""virtual.c""
+    int first = HERE;
+
+    int second = __LINE__;
+
+#line 80
+    int third = __LINE__;
+    const char *file = __FILE__;
+
+    if (first != 10 || second != 12 || third != 80)
+        return 1;
+
+    if (file[0] != 'v')
+        return 2;
+
+    return 0;
 }
 ";
 #endif

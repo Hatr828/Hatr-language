@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text;
 
 namespace Best_language.src.front
 {
@@ -13,7 +15,11 @@ namespace Best_language.src.front
         private int _includeDepth = 0;
         private const int MaxIncludeDepth = 128;
 
-        private int _idx = 0;
+        private bool isSuccess = true;
+        private int _idx;
+
+        private int _lineOffset;
+        private string? _logicalPath;
 
         public List<Token> PreProcess(List<Token> tokens, string code, string path)
         {
@@ -22,35 +28,55 @@ namespace Best_language.src.front
             _idx = 0;
             _conditionals = [];
             _currentPath = path;
+            _logicalPath = null;
+            _lineOffset = 0;
 
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
+
+            AddBasicDefinitions();
 
             PreProcessCore();
 
             if (_conditionals.Count > 0) throw new ArgumentException("Expected #endif");
 
+            if (!isSuccess) throw new ArgumentException("Preprocess was unsuccessful");
+
             return _result;
+        }
+
+        private void AddBasicDefinitions()
+        {
+            var now = DateTime.Now;
+            var culture = CultureInfo.InvariantCulture;
+            string date = now.ToString("MMM", culture) + " " + now.Day.ToString(culture).PadLeft(2) + now.ToString(" yyyy", culture);
+
+            _definitions.Add("__STDC__", new Macro(null, [new(TokenKind.Number, "1", default)]));
+            _definitions.Add("__DATE__", new Macro(null, [new(TokenKind.String, date, default)]));
+            _definitions.Add("__TIME__", new Macro(null, [new(TokenKind.String, now.ToString("HH:mm:ss", culture), default)]));
         }
 
         private void PreProcessCore()
         {
             while (_idx < _tokens.Count)
-            { 
+            {
                 switch (_tokens[_idx].Token.kind)
                 {
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.IfDef or TokenKind.IfnDef:
-                        ParseIfDef(_tokens[_idx + 1].Token.kind is TokenKind.IfDef ? false : true);
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "ifdef" }:
+                        ParseIfDef(false);
+                        break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "ifndef" }:
+                        ParseIfDef(true);
                         break;
 
                     case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.If:
                         ParseIf();
                         break;
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Elif:
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "elif" }:
                         ParseElif();
                         break;
 
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.EndIf:
-                        Requires(TokenKind.Hash, TokenKind.EndIf);
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "endif" }:
+                        _idx += 2;
                         if (_conditionals.Count <= 0) throw new ArgumentException("Unexpected #endif");
                         _conditionals.Pop();
                         break;
@@ -74,15 +100,25 @@ namespace Best_language.src.front
                         _idx++;
                         break;
 
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Include:
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "error" }:
+                        int Start = _tokens[_idx += 2].Token.info.Start;
+                        while (!Consume(TokenKind.NewLine)) _idx++;
+                        if (_idx < _tokens.Count) Console.Error.WriteLine(_tokens[_idx].Token.info.SourceCode[Start.._tokens[_idx - 1].Token.info.Start]);
+                        isSuccess = false;
+                        break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "line" }:
+                        ParseLine();
+                        break;
+
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "include" }:
                         ParseInclude();
                         break;
 
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Define:
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "define" }:
                         ParseDefinition();
                         break;
 
-                    case TokenKind.Hash when _tokens[_idx + 1].Token.kind is TokenKind.Undef:
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "undef" }:
                         {
                             _idx += 2;
                             string name = Requires(true, TokenKind.Indent);
@@ -110,9 +146,22 @@ namespace Best_language.src.front
             }
         }
 
+        private void ParseLine()
+        {
+            _idx += 2;
+            var body = ExpandTokens(GetBody(false));
+
+            if (body.Count is not (1 or 2) || body[0].Token.kind is not TokenKind.Number || !int.TryParse(body[0].Token.val, CultureInfo.InvariantCulture, out int line) || line < 1 || (body.Count is 2 && body[1].Token.kind is not TokenKind.String))
+                throw new ArgumentException("Unexpected #line syntax");
+
+            _lineOffset = line - (_tokens[_idx - 1].Token.info.Line + 1);
+
+            if (body.Count is 2) _logicalPath = body[1].Token.val;  
+        }
+
         private void ParseInclude()
         {
-            Requires(TokenKind.Hash, TokenKind.Include);
+            Requires(TokenKind.Hash, TokenKind.Indent);
             var body = GetBody(false);
 
             if (body.Count > 0 && body[0].Token.kind is not (TokenKind.String or TokenKind.LessThan))
@@ -166,7 +215,7 @@ namespace Best_language.src.front
 
         private void ParseElif()
         {
-            Requires(TokenKind.Hash, TokenKind.Elif);
+            Requires(TokenKind.Hash, TokenKind.Indent);
 
             if (_conditionals.Count is 0) throw new ArgumentException("Unexpected #elif");
 
@@ -209,13 +258,13 @@ namespace Best_language.src.front
 
         private void ParseIfDef(bool isNdef)
         {
-            Requires(TokenKind.Hash, isNdef ? TokenKind.IfnDef : TokenKind.IfDef);
+            Requires(TokenKind.Hash, TokenKind.Indent);
 
             var name = Requires(true, TokenKind.Indent);
             Requires(TokenKind.NewLine);
 
             bool isParentActive = _conditionals.Count <= 0 || _conditionals.Peek().IsActive;
-            bool condition = isNdef ? !_definitions.ContainsKey(name) : _definitions.ContainsKey(name);
+            bool condition = isNdef ? !IsMacroDefined(name) : IsMacroDefined(name);
 
             _conditionals.Push(new()
             {
@@ -240,7 +289,7 @@ namespace Best_language.src.front
 
                     if (hasParen) Requires(TokenKind.LeftParen);
 
-                    string val = _definitions.ContainsKey(name) ? "1" : "0";
+                    string val = IsMacroDefined(name) ? "1" : "0";
 
                     body.Add(new(new(TokenKind.Number, val, item.Token.info)));
                 }
@@ -254,7 +303,7 @@ namespace Best_language.src.front
 
         private void ParseDefinition()
         {
-            Requires(TokenKind.Hash, TokenKind.Define);
+            Requires(TokenKind.Hash, TokenKind.Indent);
 
             var name = Requires(true, TokenKind.Indent);
 
@@ -326,7 +375,7 @@ namespace Best_language.src.front
             throw new ArgumentException("Expected ) in macros");
         }
 
-        private List<TokenExpansion> ExpandFunctionBody(Macro macro, List<string> @params, List<List<TokenExpansion>> arguments)
+        private List<TokenExpansion> ExpandFunctionBody(Macro macro, List<string> @params, List<List<TokenExpansion>> arguments, int expansionLine)
         {
             var expandedArguments = new List<TokenExpansion>?[arguments.Count];
             List<TokenExpansion> body = [];
@@ -406,7 +455,7 @@ namespace Best_language.src.front
 
                 if (idx < 0)
                 {
-                    body.Add(new(token));
+                    body.Add(new(token) { ExpressionLine = expansionLine });
                     continue;
                 }
 
@@ -443,8 +492,29 @@ namespace Best_language.src.front
             TokenExpansion current = tokens[idx];
             Token token = current.Token;
 
-            if (token.kind != TokenKind.Indent || token.val is not string name || current.DisabledMacros?.Contains(name) is true || !_definitions.TryGetValue(name, out var macro))
+            if (token.kind != TokenKind.Indent || token.val is not string name || current.DisabledMacros?.Contains(name) is true)
                 return false;
+
+            int expansionLine = current.ExpressionLine ?? token.info.Line;
+            if (name is "__LINE__")
+            {
+                tokens[idx] = current with
+                {
+                    Token = new(TokenKind.Number, (expansionLine + 1 + _lineOffset).ToString(), token.info)
+                };
+                return true;
+            }
+
+            if (name is "__FILE__")
+            {
+                tokens[idx] = current with
+                {
+                    Token = new(TokenKind.String, _logicalPath ?? _currentPath ?? "", token.info)
+                };
+                return true;
+            }
+
+            if (!_definitions.TryGetValue(name, out var macro)) return false;
 
             int end = idx + 1;
             List<List<TokenExpansion>> arguments = [];
@@ -466,7 +536,7 @@ namespace Best_language.src.front
                 else disabled.Clear();
             }
 
-            List<TokenExpansion> body = ExpandFunctionBody(macro, @params, arguments);
+            List<TokenExpansion> body = ExpandFunctionBody(macro, @params, arguments, expansionLine);
             disabled.Add(name);
 
             for (int i = 0; i < body.Count; i++)

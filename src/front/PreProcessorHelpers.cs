@@ -1,4 +1,6 @@
-﻿namespace Best_language.src.front
+﻿using System.Reflection.Metadata.Ecma335;
+
+namespace Best_language.src.front
 {
     public partial class PreProcessor
     {
@@ -33,6 +35,8 @@
             _idx += kinds.Length;
             return true;
         }
+
+        private bool IsMacroDefined(string name) => name is "__LINE__" or "__FILE__" || _definitions.ContainsKey(name);
 
         private (string path, string code) ReadInclude(string headerName, bool quoted, string? currentFile)
         {
@@ -69,7 +73,7 @@
         {
             if (_includeDepth >= MaxIncludeDepth) throw new ArgumentException("Include limit exceeded");
 
-            var previous = (_tokens, _currentPath, _idx, _conditionals);
+            var previous = (_tokens, _currentPath, _idx, _conditionals, _lineOffset, _logicalPath);
 
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
 
@@ -77,10 +81,12 @@
             _idx = 0;
             _conditionals = [];
             _includeDepth++;
+            _lineOffset = 0;
+            _logicalPath = null;
 
             PreProcessCore();
             _includeDepth--;
-            (_tokens, _currentPath, _idx, _conditionals) = previous;
+            (_tokens, _currentPath, _idx, _conditionals, _lineOffset, _logicalPath) = previous;
         }
     }
 }

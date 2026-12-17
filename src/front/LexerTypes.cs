@@ -40,7 +40,7 @@ namespace Best_language.src.front
 
     public enum TokenKind : byte
     {
-        Hash, Define, Undef, IfDef, IfnDef, Elif, EndIf, Include,
+        Hash,
         NewLine,
 
         Typedef, Sizeof, CharLiteral,
@@ -101,14 +101,6 @@ namespace Best_language.src.front
     {
         public readonly static Dictionary<string, TokenKind> keywords = new()
         {
-            ["define"] = TokenKind.Define,
-            ["undef"] = TokenKind.Undef,
-            ["ifdef"] = TokenKind.IfDef,
-            ["ifndef"] = TokenKind.IfnDef,
-            ["endif"] = TokenKind.EndIf,
-            ["elif"] = TokenKind.Elif,
-            ["include"] = TokenKind.Include,
-
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,
 

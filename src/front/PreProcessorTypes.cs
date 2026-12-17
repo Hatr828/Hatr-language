@@ -11,6 +11,7 @@
         private struct TokenExpansion(Token token, HashSet<string>? disabledMacros = null)
         {
             public Token Token = token;
+            public int? ExpressionLine;
             public HashSet<string>? DisabledMacros = disabledMacros;
         }
 
