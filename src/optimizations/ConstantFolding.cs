@@ -53,9 +53,9 @@ namespace Best_language.src.optimizations
         {
             left = Normalize(left, leftType);
 
-            if (op is Operation.Not) return (left == 0 ? 1UL : 0, TypeTable.Int32);
+            if (op is Operation.Not) return (left == 0 ? 1UL : 0, TypeTable.Int32());
 
-            var resType = leftType is BoolTypeSymbol || leftType is IntegerTypeSymbol integer && (int)integer.Size < 4 ? TypeTable.Int32 : leftType;
+            var resType = leftType is BoolTypeSymbol || leftType is IntegerTypeSymbol integer && (int)integer.Size < 4 ? TypeTable.Int32() : leftType;
 
             ulong res = op switch
             {
@@ -76,7 +76,7 @@ namespace Best_language.src.optimizations
             {
                 Operation.Plus => (left, leftType),
                 Operation.Minus => (-left, leftType),
-                Operation.Not => (left == 0 ? 1.0 : 0.0, TypeTable.Int32),
+                Operation.Not => (left == 0 ? 1.0 : 0.0, TypeTable.Int32()),
                 _ => throw new ArgumentException($"Unsupported unary operation: {op}")
             };
         }
@@ -134,9 +134,9 @@ namespace Best_language.src.optimizations
 
         private static TypeSymbol GetCommonArithmeticType(TypeSymbol left, TypeSymbol right)
         {
-            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = TypeTable.Int32;
+            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = TypeTable.Int32();
 
-            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = TypeTable.Int32;
+            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = TypeTable.Int32();
 
             if (left == right) return left;
 

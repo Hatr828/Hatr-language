@@ -1,6 +1,5 @@
 using Best_language.src.front;
-using System.Collections;
-using System.Xml.Linq;
+using Attribute = Best_language.src.front.Attribute;
 
 namespace Best_language.src.middle
 {
@@ -150,9 +149,10 @@ namespace Best_language.src.middle
     public class BoundBreakStatement : BoundStatement;
     public class BoundContinueStatement : BoundStatement;
 
-    public class BoundGotoDeclaration(int id) : BoundStatement
+    public class BoundGotoDeclaration(int id, Attribute attribute) : BoundStatement
     {
         public int Id { get; } = id;
+        public Attribute Attribute { get; } = attribute;
         public override string PrintName => $"{GetType().Name}: {Id}";
     }
     public class BoundGotoStatement(int to) : BoundStatement

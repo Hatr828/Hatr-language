@@ -1,58 +1,107 @@
-﻿namespace Best_language.src.front
+﻿using System.Security.Cryptography.X509Certificates;
+
+namespace Best_language.src.front
 {
-    public abstract class TypeSymbol(string name, bool isConst)
+    public abstract class TypeSymbol(string name, Attribute attribute, TypeSymbolFlags flags)
     {
         public string Name { get; set; } = name;
-        public bool isConst { get; } = isConst;
+        public Attribute Attribute { get; set; } = attribute;
+        public TypeSymbolFlags Flags { get; set; } = flags;
+
+        public static bool operator ==(TypeSymbol? left, TypeSymbol? right) => object.Equals(left, right);
+        public static bool operator !=(TypeSymbol? left, TypeSymbol? right) => !(left == right);
+
+        public override bool Equals(object? obj)
+        {
+            if (ReferenceEquals(this, obj)) return true;
+            if (obj is not TypeSymbol type) return false;
+
+            if (this.GetType() != obj.GetType()) return false;
+
+            return (this, obj) switch
+            {
+                (IntegerTypeSymbol x, IntegerTypeSymbol y) => x.Size == y.Size && x.IsSigned == y.IsSigned,
+                (FloatTypeSymbol x, FloatTypeSymbol y) => x.Size == y.Size,
+
+                (VoidTypeSymbol x, VoidTypeSymbol y) => true,
+                (UndefineTypeSymbol x, UndefineTypeSymbol y) => x.Name == y.Name,
+                (VariadicTypeSymbol x, VariadicTypeSymbol y) => true,
+
+                (PointerTypeSymbol x, PointerTypeSymbol y) => x.ElementType == y.ElementType,
+                (ArrayTypeSymbol x, ArrayTypeSymbol y) => x.Type == y.Type,
+                (FunctionTypeSymbol x, FunctionTypeSymbol y) => x.ReturnType == y.ReturnType && x.ParamsTypes.SequenceEqual(y.ParamsTypes),
+
+                _ => false,
+            };
+        }
+
+        public override int GetHashCode()
+        {
+            int hash = this switch
+            {
+                IntegerTypeSymbol x => HashCode.Combine(x.Size, x.IsSigned),
+                FloatTypeSymbol x => (int)x.Size,
+                PointerTypeSymbol x => x.ElementType.GetHashCode(),
+                ArrayTypeSymbol x => x.Type.GetHashCode(),
+                FunctionTypeSymbol x => HashCode.Combine(x.ReturnType, x.ParamsTypes.Count),
+
+                BoolTypeSymbol or VoidTypeSymbol or VariadicTypeSymbol => 0,
+
+                _ => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this),
+            };
+
+            return HashCode.Combine(hash, this.GetType());
+        }
+
+        public TypeSymbol Copy() => (TypeSymbol)this.MemberwiseClone();
     }
 
-    public class UndefineTypeSymbol(string name) : TypeSymbol(name, false);
+    public class UndefineTypeSymbol(string name) : TypeSymbol(name, default, default);
 
-    public class IntegerTypeSymbol(string name, TypeSize size, bool isSigned, bool isConst = false) : TypeSymbol(name, isConst)
+    public class IntegerTypeSymbol(string name, TypeSize size, bool isSigned) : TypeSymbol(name, default, default)
     {
         public TypeSize Size { get; } = size;
         public bool IsSigned { get; } = isSigned;
         public override string ToString() => $"{GetType().Name} ({Name}: {Size}, {IsSigned})";
     }
 
-    public class FloatTypeSymbol(string name, TypeSize size, bool isConst = false) : TypeSymbol(name, isConst)
+    public class FloatTypeSymbol(string name, TypeSize size) : TypeSymbol(name, default, default)
     {
         public TypeSize Size { get; } = size;
         public override string ToString() => $"{GetType().Name} ({Name}: {Size})";
     }
 
-    public class BoolTypeSymbol(bool isConst = false) : TypeSymbol("bool", isConst)
+    public class BoolTypeSymbol() : TypeSymbol("bool", default, default)
     {
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class VoidTypeSymbol() : TypeSymbol("void", false)
+    public class VoidTypeSymbol() : TypeSymbol("void", default, default)
     {
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class PointerTypeSymbol(TypeSymbol elementType, bool isConst = false) : TypeSymbol($"{elementType}*", elementType.isConst)
+    public class PointerTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*", default, default)
     {
         public TypeSymbol ElementType { get; set; } = elementType;
-        public bool isPointerConst { get; } = isConst;
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
-    public class TypedefTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*", elementType.isConst)
+    public class TypedefTypeSymbol(TypeSymbol elementType) : TypeSymbol($"{elementType}*", default, default)
     {
         public TypeSymbol ElementType { get; } = elementType;
         public override string ToString() => $"{GetType().Name} ({Name})";
     }
 
 
-    public class EnumTypeSymbol(string? name, IntegerTypeSymbol enumType, bool isConst = false) : TypeSymbol(name!, isConst)
+    public class EnumTypeSymbol(string? name, Attribute attribute, TypeSymbolFlags flags, IntegerTypeSymbol enumType) : TypeSymbol(name!, attribute, flags)
     {
         public IntegerTypeSymbol EnumType { get; } = enumType;
 
         public Dictionary<string, ulong> Members { get; } = [];
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class UnionTypeSymbol(string? name, int size, int alignment, int pack, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
+    public class UnionTypeSymbol(string? name, int size, int alignment, int pack, Attribute attribute, TypeSymbolFlags flags, List<FieldType> fields) : TypeSymbol(name!, attribute, flags)
     {
         public List<FieldType> Fields { get; } = fields;
         public int Size { get; set; } = size;
@@ -61,8 +110,8 @@
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class VariadicTypeSymbol() : TypeSymbol("variadic", false);
-    public class StructTypeSymbol(string? name, int size, int alignment, int pack, List<FieldType> fields, bool isConst = false) : TypeSymbol(name!, isConst)
+    public class VariadicTypeSymbol() : TypeSymbol("variadic", default, default);
+    public class StructTypeSymbol(string? name, int size, int alignment, int pack, Attribute attribute, TypeSymbolFlags flags, List<FieldType> fields) : TypeSymbol(name!, attribute, flags)
     {
         public List<FieldType> Fields { get; } = fields;
         public int Size { get; set; } = size;
@@ -71,7 +120,7 @@
 
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
-    public class FieldType(TypeSymbol type, string name) : TypeSymbol("field", false)
+    public class FieldType(TypeSymbol type, string name) : TypeSymbol("field", default, default)
     {
         public TypeSymbol Type { get; set; } = type;
         public new string Name { get; set; } = name;
@@ -79,14 +128,14 @@
 
         public override string ToString() => $"{GetType().Name} offset: {Offset} ({Type})";
     }
-    public class ArrayTypeSymbol(int size, TypeSymbol type) : TypeSymbol("array", type.isConst)
+    public class ArrayTypeSymbol(int size, TypeSymbol type, Attribute attribute, TypeSymbolFlags flags) : TypeSymbol("array", attribute, flags)
     {
         public TypeSymbol Type { get; } = type;
         public int Size { get; set; } = size;
 
         public override string ToString() => $"{GetType().Name} ({Type})";
     }
-    public class FunctionTypeSymbol(TypeSymbol returnType, string name, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", false)
+    public class FunctionTypeSymbol(TypeSymbol returnType, string name, Attribute attribute, TypeSymbolFlags flags, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", attribute, flags)
     {
         public new string Name { get; } = name;
         public TypeSymbol ReturnType { get; set; } = returnType;
@@ -100,41 +149,33 @@
 
     public static class TypeTable
     {
-        public static VoidTypeSymbol Void { get; } = new();
-        public static BoolTypeSymbol Bool { get; } = new();
-        public static VariadicTypeSymbol Variadic { get; } = new();
+        public static VoidTypeSymbol Void() => new();
+        public static BoolTypeSymbol Bool() => new();
+        public static VariadicTypeSymbol Variadic() => new();
 
-        public static IntegerTypeSymbol Int8 { get; } = new("i8", TypeSize.@byte, true);
-        public static IntegerTypeSymbol UInt8 { get; } = new("u8", TypeSize.@byte, false);
-        public static IntegerTypeSymbol Int16 { get; } = new("i16", TypeSize.word, true);
-        public static IntegerTypeSymbol UInt16 { get; } = new("u16", TypeSize.word, false);
-        public static IntegerTypeSymbol Int32 { get; } = new("i32", TypeSize.dword, true);
-        public static IntegerTypeSymbol UInt32 { get; } = new("u32", TypeSize.dword, false);
-        public static IntegerTypeSymbol Int64 { get; } = new("i64", TypeSize.qword, true);
-        public static IntegerTypeSymbol UInt64 { get; } = new("u64", TypeSize.qword, false);
+        public static IntegerTypeSymbol Int8() => new("i8", TypeSize.@byte, true);
+        public static IntegerTypeSymbol UInt8() => new("u8", TypeSize.@byte, false);
+        public static IntegerTypeSymbol Int16() => new("i16", TypeSize.word, true);
+        public static IntegerTypeSymbol UInt16() => new("u16", TypeSize.word, false);
+        public static IntegerTypeSymbol Int32() => new("i32", TypeSize.dword, true);
+        public static IntegerTypeSymbol UInt32() => new("u32", TypeSize.dword, false);
+        public static IntegerTypeSymbol Int64() => new("i64", TypeSize.qword, true);
+        public static IntegerTypeSymbol UInt64() => new("u64", TypeSize.qword, false);
 
-        public static IntegerTypeSymbol Long { get; } = new("long", TypeSize.qword, true);
-        public static IntegerTypeSymbol ULong { get; } = new("ulong", TypeSize.qword, false);
+        public static IntegerTypeSymbol Long() => new("long", TypeSize.qword, true);
+        public static IntegerTypeSymbol ULong() => new("ulong", TypeSize.qword, false);
 
-        public static FloatTypeSymbol Float { get; } = new("float", TypeSize.dword);
-        public static FloatTypeSymbol Double { get; } = new("double", TypeSize.qword);
+        public static FloatTypeSymbol Float() => new("float", TypeSize.dword);
+        public static FloatTypeSymbol Double() => new("double", TypeSize.qword);
 
-        public static IntegerTypeSymbol Char { get; } = new("char", TypeSize.@byte, true);
-        public static UndefineTypeSymbol Enum { get; } = new UndefineTypeSymbol("enum");
-        public static UndefineTypeSymbol Struct { get; } = new UndefineTypeSymbol("struct");
-        public static UndefineTypeSymbol Union { get; } = new UndefineTypeSymbol("union");
-
-        private static readonly Dictionary<TypeSymbol, PointerTypeSymbol> _pointers = [];
+        public static IntegerTypeSymbol Char() => new("char", TypeSize.@byte, true);
+        public static UndefineTypeSymbol Enum() => new UndefineTypeSymbol("enum");
+        public static UndefineTypeSymbol Struct() => new UndefineTypeSymbol("struct");
+        public static UndefineTypeSymbol Union() => new UndefineTypeSymbol("union");
 
         public static PointerTypeSymbol GetPointer(TypeSymbol elementType)
         {
-            if(!_pointers.TryGetValue(elementType, out var pointerType))
-            {
-                pointerType = new PointerTypeSymbol(elementType);
-                _pointers.Add(elementType, pointerType);
-            }
-
-            return pointerType;
+            return new PointerTypeSymbol(elementType);
         }
 
         public static int GetTypeSize(TypeSymbol type) => type switch

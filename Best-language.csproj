@@ -9,7 +9,7 @@
 	<DefaultItemExcludes>$(DefaultItemExcludes);src/libc/**/*</DefaultItemExcludes>
   </PropertyGroup>
 
-  <Target Name="AddFiles" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBultd)' != 'true'">	
+  <Target Name="AddFiles" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">	
      <ItemGroup>
 	   <None Include="src/libc/**/*"
 	         CopyToOutputDirectory="PreserveNewest"

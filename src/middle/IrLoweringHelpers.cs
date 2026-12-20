@@ -125,10 +125,10 @@ namespace Best_language.src.middle
             {
                 intType = count switch
                 {
-                    1 => TypeTable.Int8,
-                    2 => TypeTable.Int16,
-                    4 => TypeTable.Int32,
-                    8 => TypeTable.Int64,
+                    1 => TypeTable.Int8(),
+                    2 => TypeTable.Int16(),
+                    4 => TypeTable.Int32(),
+                    8 => TypeTable.Int64(),
                     _ => throw new ArgumentException()
                 };
             }
@@ -205,7 +205,7 @@ namespace Best_language.src.middle
 
                         if (TypeTable.GetTypeSize(idx.Type) < 8)
                         {
-                            var idx64 = NewIrValue(TypeTable.Int64);
+                            var idx64 = NewIrValue(TypeTable.Int64());
                             Emit(new IrConversion(idx64, idx));
                             idx = idx64;
                         }

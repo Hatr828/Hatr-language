@@ -1,5 +1,6 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
+using Attribute = Best_language.src.front.Attribute;
 
 namespace Best_language.src.middle
 {
@@ -7,7 +8,7 @@ namespace Best_language.src.middle
     {
         private readonly BoundScopes _scopes = new();
         private Stack<BoundSwitchDeclaration> _switches = [];
-        private Dictionary<string, int> _gotoLabels = [];
+        private Dictionary<string, (int, Attribute)> _gotoLabels = [];
         private FunctionTypeSymbol _currentFunction = null!;
         private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
         private Fixups _fixups = new();
@@ -41,7 +42,7 @@ namespace Best_language.src.middle
                 {
                     case GotoDeclaration @goto:
                         {
-                            AddGotoLabel(@goto.Name);
+                            AddGotoLabel(@goto.Name, @goto.Attribute);
                             continue;
                         }
                     case IfDeclaration @if:
@@ -209,7 +210,7 @@ namespace Best_language.src.middle
                         if (caseEx is not null && caseEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
 
                         if (caseEx is not null)
-                            caseEx = new BoundBinaryExpression(TypeTable.Int32, Operation.EqualsEquals, @switch.Expression!, caseEx);
+                            caseEx = new BoundBinaryExpression(TypeTable.Int32(), Operation.EqualsEquals, @switch.Expression!, caseEx);
 
                         res = new BoundCaseDeclaration(caseEx, name, true);
 
@@ -227,7 +228,7 @@ namespace Best_language.src.middle
                 case ElseIfDeclaration elseIf:
                     {
                         var If = new BoundElseIfDeclaration(new 
-                            BoundConversionExpression(BindExpression(elseIf.Expression), TypeTable.Int32));
+                            BoundConversionExpression(BindExpression(elseIf.Expression), TypeTable.Int32()));
                         _scopes.AddScope();
                         foreach (var statement in elseIf.CodeBlock) If.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -236,7 +237,7 @@ namespace Best_language.src.middle
                 case WhileDeclaration @while:
                     {
                         var res = new BoundWhileDeclaration(new 
-                            BoundConversionExpression(BindExpression(@while.Expression), TypeTable.Int32));
+                            BoundConversionExpression(BindExpression(@while.Expression), TypeTable.Int32()));
                         _scopes.AddScope();
                         foreach (var statement in @while.CodeBlock) res.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -245,7 +246,11 @@ namespace Best_language.src.middle
                 case FuncPrototypeDeclaration func:
                     {
                         ResolveType(func.Type);
+                        if (_prototypes.TryGetValue(func.Type.Name, out var prev)) func.Type.Attribute += prev.Attribute;
+
                         _prototypes.Add(func.Type.Name, func.Type);
+
+                        if (_scopes.TryGetFunction(func.Type.Name, out var def)) def.Attribute += func.Type.Attribute;
                         return new BoundEmptyStatement();
                     }
                 case FuncDeclaration func:
@@ -254,6 +259,7 @@ namespace Best_language.src.middle
                         PreProcessAst(func.CodeBlock);
 
                         ResolveType(func.Type);
+                        if (_prototypes.TryGetValue(func.Type.Name, out var prototype)) func.Type.Attribute += prototype.Attribute;
                         _currentFunction = func.Type;
 
                         if (!_scopes.TryAddFunction(func.Type.Name, func.Type)) throw new ArgumentException("Function already exist"); 
@@ -293,7 +299,7 @@ namespace Best_language.src.middle
                         if (@for.Initializer is not null) initializer = BindStatement(@for.Initializer);
                         foreach (var s in @for.Step ?? []) step!.Add(BindExpression(s));
                         if (@for.Expression is not null) 
-                            ex = new  BoundConversionExpression(BindExpression(@for.Expression), TypeTable.Int32);
+                            ex = new  BoundConversionExpression(BindExpression(@for.Expression), TypeTable.Int32());
 
                         BoundForDeclaration res = new(initializer, ex, step);
 
@@ -314,14 +320,17 @@ namespace Best_language.src.middle
                     }
                 case GotoDeclaration @goto:
                     {
-                        if (_gotoLabels.TryGetValue(@goto.Name, out int id))
-                            return new BoundGotoDeclaration(id);
+                        if (_gotoLabels.TryGetValue(@goto.Name, out var tmp))
+                            return new BoundGotoDeclaration(tmp.Item1, @goto.Attribute);
                         throw new ArgumentException("Some odd Error in BoundTree");
                     }
                 case GotoStatement @goto:
                     {
-                        if (_gotoLabels.TryGetValue(@goto.To, out int id))
-                            return new BoundGotoStatement(id);
+                        if (_gotoLabels.TryGetValue(@goto.To, out var tmp))
+                        {
+                            AttributeDiagnostic(tmp.Item2);
+                            return new BoundGotoStatement(tmp.Item1);
+                        }
                         throw new ArgumentException($"@goto label: {@goto.To} not found");
                     }
                 case ReturnStatement st:
@@ -369,12 +378,12 @@ namespace Best_language.src.middle
                 case SizeofExpression @sizeof:
                     {
                         var right = BindExpression(@sizeof.Right);
-                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(right.Type), TypeTable.Int32);
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(right.Type), TypeTable.Int32());
                     }
                 case SizeofTypeExpression @sizeof:
                     {
                         var type = ResolveType(@sizeof.Type);
-                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(type), TypeTable.Int32);
+                        return new BoundNumberExpression((ulong)TypeTable.GetTypeSize(type), TypeTable.Int32());
                     }
                 case CastExpression cast:
                     {
@@ -392,7 +401,7 @@ namespace Best_language.src.middle
 
                         if (target.Type is ArrayTypeSymbol arr)
                         {
-                            target = new BoundArrayAccessExpression(target, new BoundNumberExpression(0, TypeTable.Int32), arr.Type);
+                            target = new BoundArrayAccessExpression(target, new BoundNumberExpression(0, TypeTable.Int32()), arr.Type);
                         }
 
                         if (target.Type is StructTypeSymbol structType)
@@ -458,12 +467,13 @@ namespace Best_language.src.middle
                             }
 
                             if (paramType is not null) ex = BindConversion(ex, paramType);
-                            else if (ex.Type is FloatTypeSymbol { Size: TypeSize.dword }) ex = BindConversion(ex, TypeTable.Double);
-                            else if (ex.Type is BoolTypeSymbol || ex.Type is IntegerTypeSymbol integer && (int)integer.Size < 4) ex = BindConversion(ex, TypeTable.Int32);
+                            else if (ex.Type is FloatTypeSymbol { Size: TypeSize.dword }) ex = BindConversion(ex, TypeTable.Double());
+                            else if (ex.Type is BoolTypeSymbol || ex.Type is IntegerTypeSymbol integer && (int)integer.Size < 4) ex = BindConversion(ex, TypeTable.Int32());
 
                             @params.Add(ex);
                         }
 
+                        AttributeDiagnostic(type.Attribute);
                         return new BoundFuncExpression(target, @params, type);
                     }
                 case VariableExpression variable:
@@ -472,10 +482,12 @@ namespace Best_language.src.middle
 
                         if (_scopes.TryGetVariable(variable.Name, out var variableSymbol))
                         {
+                            AttributeDiagnostic(variableSymbol.Type.Attribute);
                             return new BoundVariableExpression(variableSymbol);
                         }
                         else if (_scopes.TryGetFunction(variable.Name, out var type))
                         {
+                            AttributeDiagnostic(type.Attribute);
                             return new BoundFunctionExpression(type);
                         }
                         else if (_fixups.dlls.ContainsKey(variable.Name) && _prototypes.TryGetValue(variable.Name, out var type2))
@@ -485,6 +497,7 @@ namespace Best_language.src.middle
                         }
                         else if (_prototypes.TryGetValue(variable.Name, out var prototype))
                         {
+                            AttributeDiagnostic(prototype.Attribute);
                             return new BoundFunctionExpression(prototype);
                         }
 
@@ -515,7 +528,7 @@ namespace Best_language.src.middle
 
                         if (arr.IsString is { } && targetType is not ArrayTypeSymbol)
                         {
-                            targetType = new ArrayTypeSymbol(arr.Right.Count, arr.IsString);
+                            targetType = new ArrayTypeSymbol(arr.Right.Count, arr.IsString, default, default);
                         }
 
                         if (targetType is null) throw new ArgumentException("Expected type to be not null.");
@@ -587,7 +600,7 @@ namespace Best_language.src.middle
 
         private BoundIfDeclaration BindIf(IfDeclaration @if)
         {
-            var If = new BoundIfDeclaration(new BoundConversionExpression(BindExpression(@if.Expression), TypeTable.Int32));
+            var If = new BoundIfDeclaration(new BoundConversionExpression(BindExpression(@if.Expression), TypeTable.Int32()));
 
             _scopes.AddScope();
 

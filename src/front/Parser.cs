@@ -1,4 +1,5 @@
 using Best_language.src.optimizations;
+using System.Data;
 using System.Globalization;
 
 namespace Best_language.src.front
@@ -37,13 +38,10 @@ namespace Best_language.src.front
             {
                 switch (_tokens[_idx].kind)
                 {
-                    case TokenKind.Register:
-                    case TokenKind.Static:
-                    case TokenKind.Const:
                     case >= TokenKind.Int and <= TokenKind.UnSigned:
                         {
-                            var (type, flags, isDec) = ParseType();
-                            return ParseSymbol(type, flags, isDec);
+                            var (type, isDec) = ParseType(out var attribute);
+                            return ParseSymbol(type, isDec, attribute);
                         }
                     case TokenKind.Typedef:
                         {
@@ -51,8 +49,8 @@ namespace Best_language.src.front
                         }
                     case TokenKind.Indent when _scopes.TryGetVariable(_tokens[_idx].val!, out var kind) && kind is NameKind.TypeDef:
                         {
-                            _scopes.TryGetTypedef(_tokens[_idx++].val!, out var type);
-                            return ParseSymbol(type);
+                            _scopes.TryGetTypedef(_tokens[_idx++].val!, out var type, out var attribute);
+                            return ParseSymbol(type, false, attribute);
                         }
                     case TokenKind.Switch:
                         {
@@ -172,7 +170,7 @@ namespace Best_language.src.front
                     case TokenKind.Indent when _tokens[_idx + 1].kind is TokenKind.Colon:
                         {
                             _idx += 2;
-                            return new GotoDeclaration(_tokens[_idx - 2].val!);
+                            return new GotoDeclaration(_tokens[_idx - 2].val!, CheckKind(TokenKind.Attribute) ? ParseAttribute() : default);
                         }
                     case TokenKind.Return:
                         {
@@ -289,7 +287,7 @@ namespace Best_language.src.front
                             var (tmp, type) = GetTypeSize();
                             if (tmp != -1 && type == null)
                             {
-                                left = new NumberExpression((ulong)tmp, TypeTable.Int32);
+                                left = new NumberExpression((ulong)tmp, TypeTable.Int32());
                                 Requires(TokenKind.LeftParen);
                                 break;
                             }
@@ -330,7 +328,7 @@ namespace Best_language.src.front
                     {
                         bool tmp = Consume(TokenKind.L);
 
-                        left = new NumberExpression(_tokens[_idx].val![0], tmp ? TypeTable.UInt16 : TypeTable.Char);
+                        left = new NumberExpression(_tokens[_idx].val![0], tmp ? TypeTable.UInt16() : TypeTable.Char());
                         _idx++;
                         break;
                     }
@@ -338,7 +336,7 @@ namespace Best_language.src.front
                 case TokenKind.L when _tokens[_idx + 1].kind is TokenKind.String:
                     {
                         bool tmp = Consume(TokenKind.L);
-                        var elType = tmp ? TypeTable.UInt16 : TypeTable.Char;
+                        var elType = tmp ? TypeTable.UInt16() : TypeTable.Char();
 
                         List<string> strings = [];
 
@@ -377,7 +375,7 @@ namespace Best_language.src.front
                         var @double = "0." + _tokens[_idx + 1].val!;
                         _idx += 2;
 
-                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
+                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double());
 
                         break;
                     }
@@ -391,10 +389,10 @@ namespace Best_language.src.front
                         {
                             @double += "." + _tokens[_idx++].val!;
                             if (Consume(TokenKind.F))
-                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float);
+                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float());
                         }
 
-                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
+                        left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double());
 
                         break;
                     }
@@ -405,10 +403,10 @@ namespace Best_language.src.front
                             var @double = _tokens[_idx - 2].val! + "." + _tokens[_idx].val!;
                             if (_tokens[_idx + 1].kind is TokenKind.F)
                             {
-                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float);
+                                left = new DoubleExpression(float.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Float());
                                 _idx++;
                             }
-                            else left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double);
+                            else left = new DoubleExpression(double.Parse(@double, CultureInfo.InvariantCulture), TypeTable.Double());
                             _idx += 1;
                         }
                         else left = ParseNumber();
@@ -431,7 +429,7 @@ namespace Best_language.src.front
                 case TokenKind.True:
                 case TokenKind.False:
                     {
-                        left = new BoolExpression(_tokens[_idx++].kind is TokenKind.True, TypeTable.Bool);
+                        left = new BoolExpression(_tokens[_idx++].kind is TokenKind.True, TypeTable.Bool());
                         break;
                     }
                 default:
@@ -502,7 +500,7 @@ namespace Best_language.src.front
 
                 if (shortCircuit)
                 {
-                    left = new NumberExpression(op is Operation.Or ? 1UL : 0UL, TypeTable.Int32);
+                    left = new NumberExpression(op is Operation.Or ? 1UL : 0UL, TypeTable.Int32());
                     continue;
                 }
 
@@ -566,10 +564,10 @@ namespace Best_language.src.front
 
                         TypeSymbol type = val switch
                         {
-                            <= int.MaxValue => TypeTable.Int32,
-                            <= uint.MaxValue => TypeTable.UInt32,
-                            <= long.MaxValue => TypeTable.Int64,
-                            <= ulong.MaxValue => TypeTable.UInt64,
+                            <= int.MaxValue => TypeTable.Int32(),
+                            <= uint.MaxValue => TypeTable.UInt32(),
+                            <= long.MaxValue => TypeTable.Int64(),
+                            <= ulong.MaxValue => TypeTable.UInt64(),
                         };
 
                         return new NumberExpression(val, type);
@@ -577,43 +575,41 @@ namespace Best_language.src.front
                 case TokenKind.F: 
                     throw new ArgumentException("cannot have XF, should be: X.XF");
                 case TokenKind.U:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32());
                     break;
                 case TokenKind.L:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.Int32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.Int32());
                     break;
                 case TokenKind.UL:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32());
                     break;
                 case TokenKind.LU:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx++].val!), TypeTable.UInt32());
                     break;
                 case TokenKind.LL:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.Int64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.Int64());
                     break;
                 case TokenKind.LLU:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64());
                     break;
                 case TokenKind.ULL:
-                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64);
+                    res = new NumberExpression(num is not null ? (ulong)num : ulong.Parse(_tokens[_idx++].val!), TypeTable.UInt64());
                     break;
                 default:
-                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx].val!), TypeTable.Int32);
+                    res = new NumberExpression(num is not null ? (uint)num : uint.Parse(_tokens[_idx].val!), TypeTable.Int32());
                     break;
             }
             if (num is null) _idx++;
             return res;
         }
 
-        private Statement ParseSymbol(TypeSymbol type, TypeSymbolFlags flags = TypeSymbolFlags.None, bool isDeclaration = false)
+        private Statement ParseSymbol(TypeSymbol type, bool isDeclaration, Attribute attribute)
         {
-            if (CheckKindContinuous([TokenKind.Multiply, TokenKind.RightParen], TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, flags);
+            if (CheckKindContinuous([TokenKind.Multiply, TokenKind.RightParen], TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, attribute);
 
-            var st = ParseVariables(type);
+            var st = ParseVariables(type, attribute: attribute);
 
             if (st is not VariableDeclarations variables) throw new ArgumentException("");
-
-            if ((flags & TypeSymbolFlags.Extern) != TypeSymbolFlags.None) return new VariableDeclarations([]); // should be implemented if preprocess will be added 
 
             if (type is StructTypeSymbol stype && isDeclaration) return new StructDeclaration(stype, variables.Variables);
             if (type is UnionTypeSymbol union && isDeclaration) return new UnionDeclaration(union, variables.Variables);
@@ -625,21 +621,23 @@ namespace Best_language.src.front
             return variables;
         }
 
-        private VariableDeclarations ParseVariables(TypeSymbol type = null!, bool convertArray = false)
+        private VariableDeclarations ParseVariables(TypeSymbol type = null!, bool convertArray = false, Attribute attribute = default)
         {
             VariableDeclarations variables = new();
             bool isType = type is not null;
 
             while (!Consume(TokenKind.SemiColon))
             {
+                Attribute attribute1 = attribute;
                 if (!isType)
                 {
                     if (Consume(TokenKind.LeftParen)) return variables;
 
-                    (type, _, _) = ParseType();
+                    (type, _) = ParseType(out attribute1);
                 }
 
-                List<int> arrLengths = [];
+                if (CheckKind(TokenKind.Attribute)) attribute1 += ParseAttribute();
+
                 Expression? ex = null;
 
                 if (type is VariadicTypeSymbol)
@@ -657,6 +655,14 @@ namespace Best_language.src.front
                 if (name is null && !convertArray) throw new ArgumentException("Expected name");
 
                 if (!convertArray) _scopes.TryAddVariable(name!, NameKind.Variable);
+
+                if (CheckKind(TokenKind.Attribute)) attribute1 += ParseAttribute();
+                
+                if (attribute1 != default)
+                {
+                    subType = subType.Copy();
+                    subType.Attribute += attribute1;
+                }
 
                 if (Consume(TokenKind.Equals)) ex = GetExpression();
 
@@ -680,11 +686,11 @@ namespace Best_language.src.front
             if (CheckKind(TokenKind.Indent))
             {
                 string enumName = _tokens[_idx++].val!;
-                @enum = new(enumName, TypeTable.Int32);
+                @enum = new(enumName, default, default, TypeTable.Int32());
 
                 _scopes.TryAddEnum(enumName, @enum);
             }
-            else @enum = new(_idx.ToString(), TypeTable.Int32);
+            else @enum = new(_idx.ToString(), default, default, TypeTable.Int32());
 
             if (!Consume(TokenKind.RightBrace)) return @enum;
 
@@ -693,6 +699,7 @@ namespace Best_language.src.front
             {
                 isDeclaration = true;
                 string name = Requires(true, TokenKind.Indent);
+                Attribute attribute = CheckKind(TokenKind.Attribute) ? ParseAttribute() : default;
 
                 if (!CheckKind(TokenKind.Equals))
                 {
@@ -714,7 +721,7 @@ namespace Best_language.src.front
 
                 @enum.Members.Add(name, prevIndex++);
 
-                if (!_scopes.TryAddEnumMember(name, (prevIndex - 1, TypeTable.Int32))) throw new ArgumentException($"EnumMember {name} already exist");
+                if (!_scopes.TryAddEnumMember(name, (prevIndex - 1, TypeTable.Int32()))) throw new ArgumentException($"EnumMember {name} already exist");
 
                 if (!_scopes.TryAddVariable(name, NameKind.Enum)) throw new ArgumentException($"EnumMember {name} cannot be declared");
             }
@@ -726,6 +733,7 @@ namespace Best_language.src.front
         {
             string structName;
             isDeclaration = false;
+            Attribute attribute = default;
 
             if (CheckKind(TokenKind.Indent))
             {
@@ -740,9 +748,11 @@ namespace Best_language.src.front
                 int pack = int.Parse(_tokens[_idx].val!, CultureInfo.InvariantCulture);
                 var fields = ParseFields();
 
-                return new(structName, -1, -1, pack, fields);
+                if (CheckKind(TokenKind.Attribute)) attribute += ParseAttribute();
+                return new(structName, -1, -1, pack, attribute, default, fields);
             }
-            return new(structName, -1, -1, -1, []);
+            if (CheckKind(TokenKind.Attribute)) attribute += ParseAttribute();
+            return new(structName, -1, -1, -1, attribute, default, []);
         }
 
         private List<FieldType> ParseFields()
@@ -750,7 +760,7 @@ namespace Best_language.src.front
 
             Requires(TokenKind.RightBrace);
 
-            var (baseType, _, isDec) = ParseType();
+            var (baseType, isDec) = ParseType(out var attribute);
 
             if (baseType is StructTypeSymbol st && isDec) _result.Add(new StructDeclaration(st, []));
             if (baseType is UnionTypeSymbol union && isDec) _result.Add(new UnionDeclaration(union, []));
@@ -769,11 +779,14 @@ namespace Best_language.src.front
                 if (@params is not null) throw new ArgumentException("Unexpected function declaration");
                 if (name is null) throw new ArgumentException("Expected name");
 
-                fields.Add(new(type, name));
+                Attribute fieldAttribute = attribute;
+                if (CheckKind(TokenKind.Attribute)) fieldAttribute += ParseAttribute();
+
+                fields.Add(new(type, name) { Attribute = fieldAttribute });
 
                 if (Consume(TokenKind.SemiColon))
                 {
-                    if (!CheckKind(TokenKind.LeftBrace)) (baseType, _, _) = ParseType();
+                    if (!CheckKind(TokenKind.LeftBrace)) (baseType, _) = ParseType(out attribute);
                     continue;
                 }
                 else if (Consume(TokenKind.Comma)) continue;
@@ -789,11 +802,14 @@ namespace Best_language.src.front
 
             for (int i = parts.Count - 1; i > -1; i--)
             {
-                var (isPointer, len, @params) = parts[i];
+                var (isPointer, len, attribute, flags, @params) = parts[i];
 
-                if (@params is not null) baseType = new FunctionTypeSymbol(baseType, name!, @params.Select(x => x.Type).ToList());
+                if (@params is not null) baseType = new FunctionTypeSymbol(baseType, name!, default, default, @params.Select(x => x.Type).ToList());
                 else if (isPointer) baseType = TypeTable.GetPointer(baseType);
-                else baseType = new ArrayTypeSymbol(len, baseType);
+                else baseType = new ArrayTypeSymbol(len, baseType, default, default);
+
+                baseType.Attribute += attribute;
+                baseType.Flags |= flags;
             }
 
             if (convertArray && baseType is ArrayTypeSymbol arr) baseType = TypeTable.GetPointer(arr.Type);
@@ -801,19 +817,38 @@ namespace Best_language.src.front
             var funcParams = parts.Count == 0 ? null : parts[0].@params;
             return (baseType, name, funcParams);
         }
-        private (string? name, List<(bool isPointer, int len, List<VariableDeclaration>? @params)> parts) GetTypeSpecifierCore(bool withoutName, bool optionalName)
+        private (string? name, List<(bool isPointer, int len, Attribute attribute, TypeSymbolFlags flags, List<VariableDeclaration>? @params)> parts) GetTypeSpecifierCore(bool withoutName, bool optionalName)
         {
             int pointerCount = 0;
+            List<(Attribute attribute, TypeSymbolFlags flags)> pointerData = [];
 
-            Consume(TokenKind.Const);
             while (Consume(TokenKind.Multiply))
             {
-                Consume(TokenKind.Const);
+                Attribute attribute = default;
+                TypeSymbolFlags flags = TypeSymbolFlags.None;
+
+                while (true)
+                {
+                    if (CheckKind(TokenKind.Attribute)) attribute += ParseAttribute();
+                    else if (Consume(TokenKind.Const))
+                    {
+                        if ((flags & TypeSymbolFlags.Const) is not 0) throw new ArgumentException($"Duplicate qualifer const");
+                        flags |= TypeSymbolFlags.Const;
+                    }
+                    else if (Consume(TokenKind.Volatile))
+                    {
+                        if ((flags & TypeSymbolFlags.Volatile) is not 0) throw new ArgumentException($"Duplicate qualifer volatile");
+                        flags |= TypeSymbolFlags.Volatile;
+                    }
+                    else break;
+                }
+
+                pointerData.Add((attribute, flags));
                 pointerCount++;
             }
 
             string? name = null;
-            List<(bool isPointer, int len, List<VariableDeclaration>? @params)> parts = [];
+            List<(bool isPointer, int len, Attribute attribute, TypeSymbolFlags flags, List<VariableDeclaration>? @params)> parts = [];
 
             if (Consume(TokenKind.RightParen))
             {
@@ -828,11 +863,11 @@ namespace Best_language.src.front
             while (true)
             {   if (Consume(TokenKind.RightBracket))
                 {
-                    if (Consume(TokenKind.LeftBracket)) parts.Add((false, -1, null));
+                    if (Consume(TokenKind.LeftBracket)) parts.Add((false, -1, default, default, null));
                     else
                     {
                         NumberExpression ex = (NumberExpression)GetExpression();
-                        parts.Add((false, checked((int)ex.Value), null));
+                        parts.Add((false, checked((int)ex.Value), default, default, null));
                         Requires(TokenKind.LeftBracket);
                     }
                     continue;
@@ -847,14 +882,14 @@ namespace Best_language.src.front
                         @params = ParseVariables(convertArray: true).Variables;   
                     }
 
-                    parts.Add((false, -1, @params));
+                    parts.Add((false, -1, default, default, @params));
                     continue;
                 }
 
                 break;
             }
 
-            for (int i = 0; i < pointerCount; i++) parts.Add((true, 0, null));
+            for (int i = pointerCount - 1; i >= 0; i--) parts.Add((true, 0, pointerData[i].attribute, pointerData[i].flags, null));
 
             return (name, parts);
         }
@@ -877,28 +912,31 @@ namespace Best_language.src.front
                 int pack = int.Parse(_tokens[_idx].val!, CultureInfo.InvariantCulture);
                 var fields = ParseFields();
 
-                return new(unionName, -1, -1, pack, fields);
+                return new(unionName, -1, -1, pack, default, default, fields);
             }
-            return new(unionName, -1, -1, -1, []);
+            return new(unionName, -1, -1, -1, default, default, []);
         }
 
-        private Statement ParseFunction(TypeSymbol baseType, TypeSymbolFlags flags)
+        private Statement ParseFunction(TypeSymbol baseType, Attribute attribute)
         {
             var (type, name, @params) = GetTypeSpecifier(baseType);
 
             if (name is null || type is not FunctionTypeSymbol funcType || @params is null) throw new ArgumentException("Expected function declaration");
 
-            if (Consume(TokenKind.SemiColon)) return new FuncPrototypeDeclaration(funcType, flags, @params);
+            funcType.Attribute += attribute;
+            if (CheckKind(TokenKind.Attribute)) funcType.Attribute += ParseAttribute();
+
+            if (Consume(TokenKind.SemiColon)) return new FuncPrototypeDeclaration(funcType, @params);
             if (Consume(TokenKind.Comma))
             {
-                _result.Add(new FuncPrototypeDeclaration(funcType, flags, @params));
-                return ParseSymbol(baseType);
+                _result.Add(new FuncPrototypeDeclaration(funcType, @params));
+                return ParseSymbol(baseType, false, attribute);
             }
 
             List<AstNode> block = [];
             GetBlockCode(block);
 
-            return new FuncDeclaration(funcType, flags, @params, block);
+            return new FuncDeclaration(funcType, @params, block);
         }
 
         private IfDeclaration ParseIf()
@@ -961,33 +999,21 @@ namespace Best_language.src.front
         private AstNode ParseTypedef()
         {
             _idx++;
-            TypeSymbol type;
-            bool isDec = false;
 
-            Consume(TokenKind.Const);
-            string? typeName = _tokens[_idx].kind is TokenKind.Indent ? _tokens[_idx].val! : null;
-
-            if (typeName is not null)
-            {
-                if (!_scopes.TryGetTypedef(typeName, out type)) throw new ArgumentException($"Unknown baseType: {typeName}");
-                _idx++;
-            }
-            else
-            {
-                (type, _, isDec) = ParseType();
-            }
+            var (type, isDec) = ParseType(out var attribute);
 
             while (!Consume(TokenKind.SemiColon))
             {
                 var (baseType, name, @params) = GetTypeSpecifier(type);
 
-                if (@params is not null) throw new ArgumentException("Unexpected function declaration");
+                if (@params is not null || name is null) throw new ArgumentException("Unexpected function declaration");
 
-                if (name is null) throw new ArgumentException("");
+                var attrobute1 = attribute;
+                if (CheckKind(TokenKind.Attribute)) attrobute1 += ParseAttribute();
 
                 if (!_scopes.TryAddVariable(name, NameKind.TypeDef)) throw new ArgumentException($"Cannot define {name} because variable with the same name in the same scope already exist");
 
-                _scopes.TryAddTypedef(name, baseType);
+                _scopes.TryAddTypedef(name, baseType, attrobute1);
 
                 Consume(TokenKind.Comma);
             }

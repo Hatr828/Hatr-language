@@ -27,29 +27,62 @@ namespace Best_language.src
                 throw new ArgumentException("Expected args, at least path to code");
 #else
                 code = @"
-#pragma pack(push, 1)
+__attribute__((unused)) static int global_a;
+static int __attribute__((unused)) global_b;
+static int global_c __attribute__((unused)) = 1;
+extern int external __attribute__((unused));
 
-struct Outer {
-    char tag;
+int a, __attribute__((unused)) b, c __attribute__((unused));
 
-    union Inner {
-        int n;
-        char bytes[5];
-    } value;
+static int add_one(int x) __attribute__((unused));
+static int add_one(int x) { return x + 1; }
+static __attribute__((unused)) void helper(void) {}
+void declared(int __attribute__((unused)));
+
+static int answer(__attribute__((unused)) int first,
+                  int second __attribute__((unused)))
+{
+    return 42;
+}
+
+typedef int Word __attribute__((unused));
+typedef __attribute__((__unused__)) int OtherWord;
+
+struct __attribute__((unused)) State {
+    int value;
+    int reserved __attribute__((unused));
+    unsigned int flag;
 };
 
-#pragma pack(pop)
+struct Tail { int x; } __attribute__((unused));
+union __attribute__((unused)) Choice { int i; double d; };
+enum __attribute__((unused)) Mode { MODE_A = 0 };
+enum OtherMode { OLD_MODE __attribute__((unused)) = 1 };
 
 int main(void)
 {
-    struct Outer obj;
+    int local __attribute__((unused)) = 41;
+    static int saved __attribute__((unused)) = 0;
+    int array[2] __attribute__((unused));
+    int *ptr __attribute__((unused)) = &local;
+    int * __attribute__((unused)) inner_ptr = &local;
+    int (*callback)(int) __attribute__((unused)) = add_one;
+    int (* __attribute__((deprecated(""Something""))) __attribute__((warning(""Something""))) inner_callback)(int) = add_one;
+    struct State state;
 
-    if (sizeof(obj.value) != 5)
+    state.value = callback(*ptr);
+    state.reserved = 0;
+    state.flag = 1;
+    array[0] = state.value;
+
+    if (array[0] != answer(0, 0))
         return 1;
-
-    if (sizeof(obj) != 6)
+    if (inner_callback(*inner_ptr) != 42)
         return 2;
+    if (state.reserved != 0 || state.flag != 1)
+        return 3;
 
+done: __attribute__((deprecated(""Something"")));
     return 0;
 }
 ";

@@ -160,9 +160,10 @@ namespace Best_language.src.front
     public class BreakStatement() : Statement;
     public class ContinueStatement() : Statement;
 
-    public class GotoDeclaration(string name) : Statement
+    public class GotoDeclaration(string name, Attribute attribute) : Statement
     {
         public string Name { get; } = name;
+        public Attribute Attribute { get; } = attribute;
         public override string PrintName => $"{GetType().Name}: {Name}";
     }
     public class IfDeclaration(Expression expression, List<AstNode> codeBlock) : Statement
@@ -198,20 +199,18 @@ namespace Best_language.src.front
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Expression is { } t ? [t] : []);
     }
-    public class FuncDeclaration(FunctionTypeSymbol type, TypeSymbolFlags flags, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
+    public class FuncDeclaration(FunctionTypeSymbol type, List<VariableDeclaration> @params, List<AstNode> codeBlock) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
-        public TypeSymbolFlags Flags { get; } = flags;
         public List<AstNode> CodeBlock { get; } = codeBlock;
         public List<VariableDeclaration> Params { get; } = @params;
 
         public override string PrintName => $"{GetType().Name}: {Type.Name}";
         public override IEnumerable<AstNode> Children => CodeBlock.Concat<AstNode>(Params);
     }
-    public class FuncPrototypeDeclaration(FunctionTypeSymbol type, TypeSymbolFlags flags, List<VariableDeclaration> @params) : Statement
+    public class FuncPrototypeDeclaration(FunctionTypeSymbol type, List<VariableDeclaration> @params) : Statement
     {
         public FunctionTypeSymbol Type { get; } = type;
-        public TypeSymbolFlags Flags { get; } = flags;
         public List<VariableDeclaration> Params { get; } = @params;
     }
     public class FuncExpression(Expression target, List<Expression> @params) : Expression
@@ -271,16 +270,16 @@ namespace Best_language.src.front
     public class ParserScopes
     {
         private readonly List<Dictionary<string, NameKind>> _nameKinds = [];
-        private readonly List<Dictionary<string, TypeSymbol>> _typedefs = [];
+        private readonly List<Dictionary<string, (TypeSymbol, Attribute)>> _typedefs = [];
         private readonly List<Dictionary<string, EnumTypeSymbol>> _enums = [];
         private readonly List<Dictionary<string, (ulong, TypeSymbol)>> _enumNames = [];
         public bool TryAddVariable(string name, NameKind kind)
         {
             return _nameKinds[^1].TryAdd(name, kind);
         }
-        public bool TryAddTypedef(string name, TypeSymbol kind)
+        public bool TryAddTypedef(string name, TypeSymbol kind, Attribute attribute)
         {
-            return _typedefs[^1].TryAdd(name, kind);
+            return _typedefs[^1].TryAdd(name, (kind, attribute));
         }
         public bool TryAddEnum(string name, EnumTypeSymbol type)
         {
@@ -303,16 +302,18 @@ namespace Best_language.src.front
             type = (NameKind)(-1);
             return false;
         }
-        public bool TryGetTypedef(string name, out TypeSymbol type)
+        public bool TryGetTypedef(string name, out TypeSymbol type, out Attribute attribute)
         {
             for (int i = 1; i <= _typedefs.Count; i++)
             {
-                if (_typedefs[^i].TryGetValue(name, out type!))
+                if (_typedefs[^i].TryGetValue(name, out var tmp))
                 {
+                    (type, attribute) = tmp;
                     return true;
                 }
             }
             type = null!;
+            attribute = default;
             return false;
         }
         public bool TryGetEnum(string name, out EnumTypeSymbol type)
@@ -399,6 +400,26 @@ namespace Best_language.src.front
         Extern = 16,
         Auto = 32
     }
+
+    [Flags]
+    public enum AttributeFlags : byte
+    {
+        None = 0,
+        Unused = 1,
+        Deprecated = 2,
+        Warning = 4,
+        Format = 8,
+    }
+
+    public record struct Attribute(AttributeFlags Flags, string? DeprecatedStr = null, string? WarningStr = null, FormatAttribute? FormatAttribute = null)
+    {
+        public static Attribute operator +(Attribute left, Attribute right) => new(left.Flags | right.Flags, 
+            left.DeprecatedStr ?? right.DeprecatedStr,
+            left.WarningStr ?? right.WarningStr,
+            left.FormatAttribute ?? right.FormatAttribute);
+    }
+
+    public record struct FormatAttribute(string Kind, int FormatIdx, int FirstToCheck);
 
     public enum Operation
     {

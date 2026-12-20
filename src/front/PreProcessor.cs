@@ -108,6 +108,9 @@ namespace Best_language.src.front
                     case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "pragma" } && _tokens[_idx + 2].Token is { kind: TokenKind.Indent, val: "pack" }:
                         ParsePragmaPack();
                         break;
+                    case TokenKind.Hash when _tokens[_idx + 1].Token is { kind: TokenKind.Indent, val: "pragma" }:
+                        while (!Consume(TokenKind.NewLine)) _idx++;
+                        break;
 
                     case TokenKind.RightBrace:
                         {

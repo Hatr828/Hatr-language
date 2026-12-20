@@ -253,8 +253,8 @@ namespace Best_language.src.middle
 
                         var type = assignment.Type;
 
-                        var left = ConvertIrValue(oldVal, !isLeftPointer ? TypeTable.Int64 : type);
-                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? TypeTable.Int64 : type);
+                        var left = ConvertIrValue(oldVal, !isLeftPointer ? TypeTable.Int64() : type);
+                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? TypeTable.Int64() : type);
 
                         var res = NewIrValue(type);
                         Emit(new IrBinary(op, left, right, res));
@@ -361,7 +361,7 @@ namespace Best_language.src.middle
                         if (offset == 0 && unary.Type == address.Type) return address;
 
                         var res = NewIrValue(unary.Type);
-                        var tmp = EmitConstant((ulong)offset, TypeTable.Int64);
+                        var tmp = EmitConstant((ulong)offset, TypeTable.Int64());
 
                         Emit(new IrIndexedAddress(res, address, tmp, 1));
                         return res;
@@ -550,7 +550,7 @@ namespace Best_language.src.middle
             IrValue condition;
 
             if (@for.Expression is not null) condition = LowerExpression(@for.Expression);
-            else condition = LowerExpression(new BoundBoolExpression(true, new BoolTypeSymbol()));
+            else condition = LowerExpression(new BoundBoolExpression(true, TypeTable.Int32()));
 
             Emit(new IrJumpIfNotTrue(condition, endLabel));
 

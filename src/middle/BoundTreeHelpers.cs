@@ -1,5 +1,6 @@
 ﻿using Best_language.src.front;
 using Best_language.src.optimizations;
+using Attribute = Best_language.src.front.Attribute;
 
 namespace Best_language.src.middle
 {
@@ -226,19 +227,19 @@ namespace Best_language.src.middle
                     return new BoundBinaryExpression(type, op, left, right);
                 
                 case BinaryRule.Logical:
-                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, TypeTable.Int32), BindConversion(right, TypeTable.Int32));
+                    return new BoundBinaryExpression(TypeTable.Int32(), op, BindConversion(left, TypeTable.Int32()), BindConversion(right, TypeTable.Int32()));
 
                 case BinaryRule.ArithmeticComparison:
                     var type2 = GetCommonArithmeticType(left.Type, right.Type);
 
-                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, type2), BindConversion(right, type2));
+                    return new BoundBinaryExpression(TypeTable.Int32(), op, BindConversion(left, type2), BindConversion(right, type2));
 
                 case BinaryRule.Shift:
                     if ((left.Type is IntegerTypeSymbol integer3 && (int)integer3.Size < 4) || left.Type is BoolTypeSymbol) 
-                        left = BindConversion(left, TypeTable.Int32);
+                        left = BindConversion(left, TypeTable.Int32());
                     
                     if ((right.Type is IntegerTypeSymbol integer4 && (int)integer4.Size < 4) || right.Type is IntegerTypeSymbol) 
-                        right = BindConversion(right, TypeTable.Int32);
+                        right = BindConversion(right, TypeTable.Int32());
 
                     return new BoundBinaryExpression(left.Type, op, left, right);
 
@@ -248,13 +249,13 @@ namespace Best_language.src.middle
 
                     if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
                     {
-                        return new BoundBinaryExpression(TypeTable.Int32, op, left, right);
+                        return new BoundBinaryExpression(TypeTable.Int32(), op, left, right);
                     }
 
                     if (left.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(TypeTable.Int32, op, left, BindConversion(right, TypeTable.Int64));
+                        return new BoundBinaryExpression(TypeTable.Int32(), op, left, BindConversion(right, TypeTable.Int64()));
 
-                    return new BoundBinaryExpression(TypeTable.Int32, op, BindConversion(left, TypeTable.Int64), right);
+                    return new BoundBinaryExpression(TypeTable.Int32(), op, BindConversion(left, TypeTable.Int64()), right);
 
 
                 case BinaryRule.PointerArithmetic:
@@ -263,13 +264,13 @@ namespace Best_language.src.middle
 
                     if (left.Type is PointerTypeSymbol && right.Type is PointerTypeSymbol)
                     {
-                        return new BoundBinaryExpression(TypeTable.Int32, op, left, right);
+                        return new BoundBinaryExpression(TypeTable.Int32(), op, left, right);
                     }
 
                     if (left.Type is PointerTypeSymbol)
-                        return new BoundBinaryExpression(left.Type, op, left, BindConversion(right, TypeTable.Int64));
+                        return new BoundBinaryExpression(left.Type, op, left, BindConversion(right, TypeTable.Int64()));
 
-                    return new BoundBinaryExpression(right.Type, op, BindConversion(left, TypeTable.Int64), right);
+                    return new BoundBinaryExpression(right.Type, op, BindConversion(left, TypeTable.Int64()), right);
 
                 default: throw new NotImplementedException();
             }
@@ -286,12 +287,12 @@ namespace Best_language.src.middle
                     if (op is Operation.PlusPlusRight or Operation.PlusPlusLeft or Operation.MinusMinusRight or Operation.MinusMinusLeft) return new BoundUnaryExpression(right.Type, op, right);
 
                     if (right.Type is BoolTypeSymbol || right.Type is IntegerTypeSymbol integer && (int)integer.Size < 4)
-                        right = BindConversion(right, TypeTable.Int32);
+                        right = BindConversion(right, TypeTable.Int32());
 
                     return new BoundUnaryExpression(right.Type, op, right);
 
                 case UnaryRule.Logical:
-                    return new BoundUnaryExpression(TypeTable.Int32, op, right);
+                    return new BoundUnaryExpression(TypeTable.Int32(), op, right);
 
                 case UnaryRule.ReferenceOf:
                     {
@@ -353,9 +354,9 @@ namespace Best_language.src.middle
 
         private TypeSymbol GetCommonArithmeticType(TypeSymbol left, TypeSymbol right)
         {
-            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = TypeTable.Int32;
+            if (left is BoolTypeSymbol || left is IntegerTypeSymbol left_ && (int)left_.Size < 4) left = TypeTable.Int32();
 
-            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = TypeTable.Int32;
+            if (right is BoolTypeSymbol || right is IntegerTypeSymbol right_ && (int)right_.Size < 4) right = TypeTable.Int32();
 
             if (left == right) return left;
 
@@ -378,10 +379,10 @@ namespace Best_language.src.middle
             return signed;
         }
 
-        private void AddGotoLabel(string name)
+        private void AddGotoLabel(string name, Attribute attribute)
         {
             if (_gotoLabels.ContainsKey(name)) throw new ArgumentException($"This label already exist: {name}");
-            _gotoLabels.Add(name, _labelId++);
+            _gotoLabels.Add(name, (_labelId++, attribute));
         }
         
         private void AddVariableToScope(VariableSymbol var, bool throwException = true)
@@ -428,10 +429,19 @@ namespace Best_language.src.middle
             }
             
             if (type is PointerTypeSymbol pointer)
-                return TypeTable.GetPointer(ResolveType(pointer.ElementType, pointer));
+                return new PointerTypeSymbol(ResolveType(pointer.ElementType, pointer)) { Attribute = pointer.Attribute, Flags = pointer.Flags};
 
             else if (type is ArrayTypeSymbol arr)
-                return new ArrayTypeSymbol(arr.Size, ResolveType(arr.Type, arr));
+                return new ArrayTypeSymbol(arr.Size, ResolveType(arr.Type, arr), arr.Attribute, arr.Flags);
+
+            Attribute attribute = type.Attribute;
+            TypeSymbolFlags flags = type.Flags;
+
+            if ((type is StructTypeSymbol or UnionTypeSymbol) && flags != TypeSymbolFlags.None)
+            {
+                type = type.Copy();
+                type.Flags = TypeSymbolFlags.None;
+            }
 
             if (type is StructTypeSymbol @struct)
             {
@@ -463,14 +473,14 @@ namespace Best_language.src.middle
 
                         if (exists) _scopes.UpdateStruct(@struct);
 
-                        return @struct;
+                        return ForUse(@struct);
                     }
                     if (_scopes.TryAddStruct(@struct)) return @struct;
 
                     else throw new ArgumentException($"union with name: {@struct.Name} already exist");
                 }
 
-                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return structType;
+                if (_scopes.TryGetStruct(@struct.Name, out var structType)) return ForUse(structType);
 
                 if (parentType is PointerTypeSymbol)
                 {
@@ -488,7 +498,7 @@ namespace Best_language.src.middle
                     @struct.Size = size;
                     @struct.Alignment = alignment;
 
-                    return @struct;
+                    return ForUse(@struct);
                 }
 
                 throw new ArgumentException($"Unknown union name: {@struct.Name}");
@@ -508,7 +518,7 @@ namespace Best_language.src.middle
                                 exists = true;
                                 if (union1.Fields.Count != 0)
                                 {
-                                    if (!_scopes.TryAddUnion(union1)) throw new ArgumentException("Struct with same name already exist");
+                                    if (!_scopes.TryAddUnion(union)) throw new ArgumentException("Struct with same name already exist");
                                     exists = false;
                                 }
                             }
@@ -523,12 +533,12 @@ namespace Best_language.src.middle
 
                         if (exists) _scopes.UpdateUnion(union);
 
-                        return union;
+                        return ForUse(union);
                     }
                     if (_scopes.TryAddUnion(union)) return union;
                 }
 
-                if (_scopes.TryGetUnion(union.Name, out var unionType)) return unionType;
+                if (_scopes.TryGetUnion(union.Name, out var unionType)) return ForUse(unionType);
 
                 if (parentType is PointerTypeSymbol)
                 {
@@ -546,18 +556,29 @@ namespace Best_language.src.middle
                     union.Size = size;
                     union.Alignment = alignment;
 
-                    return union;
+                    return ForUse(union);
                 }
 
                 throw new ArgumentException($"Unknown union name: {union.Name}");
             }
-            else if (type is EnumTypeSymbol @enum)
+
+            if (type is EnumTypeSymbol @enum)
             {
-                if (_scopes.TryGetEnum(@enum.Name, out var enumType)) return enumType.EnumType;
-                else throw new ArgumentException($"Unknown enum name: {@enum.Name}");
+                if (_scopes.TryGetEnum(@enum.Name, out var enumType)) return ForUse(enumType.EnumType);
+                throw new ArgumentException("Unknown enum");
             }
 
             return type;
+
+            TypeSymbol ForUse(TypeSymbol resolved)
+            {
+                if (isTypeDeclaration || (attribute == default && flags is TypeSymbolFlags.None)) return resolved;
+
+                var copy = resolved.Copy();
+                copy.Attribute += attribute;
+                copy.Flags |= flags;
+                return copy;
+            }
         }
         private static bool CanAssign(BoundExpression ex) => ex switch
         {
@@ -661,5 +682,84 @@ namespace Best_language.src.middle
 
             _ => throw new NotImplementedException()
         };
+
+        private void AttributeDiagnostic(Attribute attribute, BoundFuncExpression? func = null)
+        {
+            if ((attribute.Flags & AttributeFlags.Deprecated) != 0) Console.WriteLine("warning: " + attribute.DeprecatedStr!);
+            if ((attribute.Flags & AttributeFlags.Warning) != 0)  Console.WriteLine("warning: " + attribute.WarningStr!);
+        }
+
+        private void CheckFormat(FormatAttribute format, BoundFuncExpression? func)
+        {
+            if (func is null) return;
+
+            if (format.Kind is "scanf" or "__scanf__") CheckFormatScanfOrPrintf(true, format, func);
+            else if (format.Kind is "printf" or "__printf__") CheckFormatScanfOrPrintf(false, format, func);
+        }
+
+        private void CheckFormatScanfOrPrintf(bool isScanf, FormatAttribute format, BoundFuncExpression func)
+        {
+            int formatIdx = format.FormatIdx - 1;
+            if ((uint)formatIdx >= (uint)func.Params.Count || func.Params[formatIdx] is not BoundArrExpression s || s.Type is not ArrayTypeSymbol arrType || arrType.Type != TypeTable.Char()) return;
+
+            string text = new(s.Right.Cast<BoundNumberExpression>().Select(x => (char)x.Value).TakeWhile(c => c != '\0').ToArray());
+
+            int argIdx = format.FirstToCheck - 1;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] != '%') continue;
+
+                if (++i != text.Length)
+                {
+                    Console.WriteLine("warning: incomplete format specefier");
+                    return;
+                }
+
+                char c = text[i];
+                if (c is '%') continue;
+
+                if (c is 'l' && text[i + 1] is 'f') i++;
+
+                if (c is not ('d' or 'i' or 'u' or 'c' or 's' or 'f'))
+                {
+                    Console.WriteLine("warning: unknown format specefier");
+                    return;
+                }
+
+                if (format.FirstToCheck is 0) continue;
+
+                if (argIdx >= func.Params.Count)
+                {
+                    Console.WriteLine($"warning: missing argument for %{c}");
+                    return;
+                }
+
+                TypeSymbol type = func.Params[argIdx].Type;
+
+                argIdx++;
+            }
+
+        }
+
+        private bool TryMatchFormatType(TypeSymbol type, char c, bool scanf)
+        { 
+            if (scanf || c is 's')
+            {
+                if (type is not PointerTypeSymbol p) return false;
+                type = p.ElementType;
+            }
+
+            return c switch
+            {
+                'd' or 'i' => type == TypeTable.Int32(),
+                'u' => type == TypeTable.UInt32(),
+                'c' when !scanf => type == TypeTable.Int32(),
+                'c' or 's' => type == TypeTable.Char(),
+                'f' => type == (scanf ? TypeTable.Float() : TypeTable.Double()),
+
+                _ => false,
+            };
+        }
     }
 }

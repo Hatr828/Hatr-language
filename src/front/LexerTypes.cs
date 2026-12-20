@@ -40,14 +40,14 @@ namespace Best_language.src.front
 
     public enum TokenKind : byte
     {
-        Hash,
-        NewLine,
+        Hash, NewLine,
 
         Typedef, Sizeof, CharLiteral,
         Arrow, Question,
 
         // Do not move
         Int,
+        Attribute,
         Extern, Register, Const, Static, Auto,
         Volatile, 
         Enum, Struct, Union,
@@ -101,6 +101,8 @@ namespace Best_language.src.front
     {
         public readonly static Dictionary<string, TokenKind> keywords = new()
         {
+            ["__attribute__"] = TokenKind.Attribute,
+
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,
 

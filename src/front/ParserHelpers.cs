@@ -169,66 +169,68 @@ namespace Best_language.src.front
 
         private readonly Dictionary<TokenKind[], TypeSymbol> _types = new(new TokenKindSpanComparer())
         {
-            [[Bool]] = TypeTable.Bool,
-            [[TokenKind.Void]] = TypeTable.Void,
-            [[TokenKind.Enum]] = TypeTable.Enum,
-            [[Struct]] = TypeTable.Struct,
-            [[Union]] = TypeTable.Union,
+            [[Bool]] = TypeTable.Bool(),
+            [[TokenKind.Void]] = TypeTable.Void(),
+            [[TokenKind.Enum]] = TypeTable.Enum(),
+            [[Struct]] = TypeTable.Struct(),
+            [[Union]] = TypeTable.Union(),
 
-            [[TokenKind.Char]] = TypeTable.Char,
-            [[Signed, TokenKind.Char]] = TypeTable.Int8,
-            [[UnSigned, TokenKind.Char]] = TypeTable.UInt8,
+            [[TokenKind.Char]] = TypeTable.Char(),
+            [[Signed, TokenKind.Char]] = TypeTable.Int8(),
+            [[UnSigned, TokenKind.Char]] = TypeTable.UInt8(),
 
-            [[Short]] = TypeTable.Int16,
-            [[Short, Int]] = TypeTable.Int16,
-            [[Signed, Short]] = TypeTable.Int16,
-            [[Signed, Short, Int]] = TypeTable.Int16,
+            [[Short]] = TypeTable.Int16(),
+            [[Short, Int]] = TypeTable.Int16(),
+            [[Signed, Short]] = TypeTable.Int16(),
+            [[Signed, Short, Int]] = TypeTable.Int16(),
 
-            [[UnSigned, Short, Int]] = TypeTable.UInt16,
-            [[UnSigned, Short]] = TypeTable.UInt16,
+            [[UnSigned, Short, Int]] = TypeTable.UInt16(),
+            [[UnSigned, Short]] = TypeTable.UInt16(),
 
-            [[Int]] = TypeTable.Int32,
-            [[Signed, Int]] = TypeTable.Int32,
-            [[Signed]] = TypeTable.Int32,
+            [[Int]] = TypeTable.Int32(),
+            [[Signed, Int]] = TypeTable.Int32(),
+            [[Signed]] = TypeTable.Int32(),
 
-            [[UnSigned, Int]] = TypeTable.UInt32,
-            [[UnSigned]] = TypeTable.UInt32,
+            [[UnSigned, Int]] = TypeTable.UInt32(),
+            [[UnSigned]] = TypeTable.UInt32(),
 
-            [[Long]] = TypeTable.Int32,
-            [[Long, Int]] = TypeTable.Int32,
-            [[Signed, Long]] = TypeTable.Int32,
-            [[Signed, Long, Int]] = TypeTable.Int32,
+            [[Long]] = TypeTable.Int32(),
+            [[Long, Int]] = TypeTable.Int32(),
+            [[Signed, Long]] = TypeTable.Int32(),
+            [[Signed, Long, Int]] = TypeTable.Int32(),
 
-            [[UnSigned, Long]] = TypeTable.UInt32,
-            [[UnSigned, Long, Int]] = TypeTable.UInt32,
+            [[UnSigned, Long]] = TypeTable.UInt32(),
+            [[UnSigned, Long, Int]] = TypeTable.UInt32(),
 
-            [[Long, Long]] = TypeTable.Int64,
-            [[Long, Long, Int]] = TypeTable.Int64,
-            [[Signed, Long, Long]] = TypeTable.Int64,
-            [[Signed, Long, Long, Int]] = TypeTable.Int64,
+            [[Long, Long]] = TypeTable.Int64(),
+            [[Long, Long, Int]] = TypeTable.Int64(),
+            [[Signed, Long, Long]] = TypeTable.Int64(),
+            [[Signed, Long, Long, Int]] = TypeTable.Int64(),
 
-            [[UnSigned, Long, Long]] = TypeTable.UInt64,
-            [[UnSigned, Long, Long, Int]] = TypeTable.UInt64,
+            [[UnSigned, Long, Long]] = TypeTable.UInt64(),
+            [[UnSigned, Long, Long, Int]] = TypeTable.UInt64(),
 
-            [[Float]] = TypeTable.Float,
+            [[Float]] = TypeTable.Float(),
 
-            [[TokenKind.Double]] = TypeTable.Double,
-            [[Long, TokenKind.Double]] = TypeTable.Double,
-            [[TokenKind.Double, Long]] = TypeTable.Double,
+            [[TokenKind.Double]] = TypeTable.Double(),
+            [[Long, TokenKind.Double]] = TypeTable.Double(),
+            [[TokenKind.Double, Long]] = TypeTable.Double(),
 
         };
 
-        private (TypeSymbol type, TypeSymbolFlags flags, bool isDec) ParseType()
+        private (TypeSymbol type, bool isDec) ParseType(out Attribute attribute)
         {
             List<TokenKind> tmp = [];
+            attribute = default;
 
-            if (Consume(Dot, Dot, Dot)) return (TypeTable.Variadic, None, false);
+            if (Consume(Dot, Dot, Dot)) return (TypeTable.Variadic(), false);
 
             TypeSymbolFlags flags = None;
 
             while (_tokens[_idx].kind is >= Int and <= UnSigned)
             {
-                if (Consume(TokenKind.Auto)) AddFlag(TypeSymbolFlags.Auto);
+                if (CheckKind(TokenKind.Attribute)) attribute += ParseAttribute();
+                else if (Consume(TokenKind.Auto)) AddFlag(TypeSymbolFlags.Auto);
                 else if (Consume(TokenKind.Volatile)) AddFlag(TypeSymbolFlags.Volatile);
                 else if (Consume(TokenKind.Static)) AddFlag(TypeSymbolFlags.Static);
                 else if (Consume(TokenKind.Extern)) AddFlag(TypeSymbolFlags.Extern);
@@ -238,10 +240,17 @@ namespace Best_language.src.front
                 else tmp.Add(_tokens[_idx++].kind);
             }
 
-            if (tmp.Count == 0 && _tokens[_idx].kind is TokenKind.Indent && _scopes.TryGetTypedef(_tokens[_idx].val!, out var type))
+            if (tmp.Count == 0 && _tokens[_idx].kind is TokenKind.Indent && _scopes.TryGetTypedef(_tokens[_idx].val!, out var type, out var attribute1))
             {
                 _idx++;
-                return (type, None, false);
+
+                if (flags != None)
+                {
+                    type = type.Copy();
+                    type.Flags |= flags;
+                }
+
+                return (type, false);
             }
 
             if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out var res))
@@ -249,11 +258,17 @@ namespace Best_language.src.front
 
             bool isDec = false;
 
-            if (res == TypeTable.Enum) res = ParseEnum(out isDec);
-            else if (res == TypeTable.Struct) res = ParseStruct(out isDec);
-            else if (res == TypeTable.Union) res = ParseUnion(out isDec);
+            if (res == TypeTable.Enum()) res = ParseEnum(out isDec);
+            else if (res == TypeTable.Struct()) res = ParseStruct(out isDec);
+            else if (res == TypeTable.Union()) res = ParseUnion(out isDec);
 
-            return (res, flags, isDec); 
+            if (flags != None)
+            {
+                res = res.Copy();
+                res.Flags |= flags;
+            }
+
+            return (res, isDec); 
 
             void AddFlag(TypeSymbolFlags flag)
             {
@@ -275,7 +290,7 @@ namespace Best_language.src.front
 
             if (CheckKind(TokenKind.Indent) && _scopes.TryGetVariable(_tokens[_idx].val!, out var kind) && kind is NameKind.TypeDef)
             {
-                _scopes.TryGetTypedef(_tokens[_idx++].val!, out res);
+                _scopes.TryGetTypedef(_tokens[_idx++].val!, out res, out var attribute);
                 isUserType = true;
             }
             else
@@ -286,24 +301,24 @@ namespace Best_language.src.front
                     tmp.Add(_tokens[_idx++].kind);
                 }
 
-                if (isConst && tmp.Count == 0) res = TypeTable.Int32;
+                if (isConst && tmp.Count == 0) res = TypeTable.Int32();
                 else if (!_types.GetAlternateLookup<ReadOnlySpan<TokenKind>>().TryGetValue(CollectionsMarshal.AsSpan(tmp), out res!))
                     return (null, isUserType);
             }
 
-            if (CheckKind(TokenKind.Indent) && res == TypeTable.Enum)
+            if (CheckKind(TokenKind.Indent) && res == TypeTable.Enum())
             {
-                res = new EnumTypeSymbol(_tokens[_idx++].val!, null!);
+                res = new EnumTypeSymbol(_tokens[_idx++].val!, default, default, TypeTable.Int32());
                 isUserType = true;
             }
-            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Struct)
+            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Struct())
             {
-                res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, null!);
+                res = new StructTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, default, default, null!);
                 isUserType = true;
             }
-            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Union)
+            else if (CheckKind(TokenKind.Indent) && res == TypeTable.Union())
             {
-                res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, null!);
+                res = new UnionTypeSymbol(_tokens[_idx++].val!, -1, -1, -1, default, default, null!);
                 isUserType = true;
             }
 
@@ -342,7 +357,7 @@ namespace Best_language.src.front
                 sizes.Add((int)num.Value);
             }
 
-            for (int i = sizes.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes[i], res);
+            for (int i = sizes.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes[i], res, default, default);
 
             while (outsidePointers != 0)
             {
@@ -350,7 +365,7 @@ namespace Best_language.src.front
                 res = TypeTable.GetPointer(res);
             }
 
-            for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes1[i], res);
+            for (int i = sizes1.Count - 1; i > -1; i--) res = new ArrayTypeSymbol(sizes1[i], res, default, default);
 
             return (res, isUserType);
         }
@@ -392,5 +407,64 @@ namespace Best_language.src.front
             }
 
         }
+
+        private Attribute ParseAttribute()
+        {
+            Attribute res = default;
+            do
+            {
+                Requires(TokenKind.Attribute, RightParen, RightParen);
+
+                do
+                {
+                    res += Requires(true, Indent) switch
+                    {
+                        "unused" or "__unused__" => new(AttributeFlags.Unused),
+                        "deprecated" or "__deprecated__" => ParseDeprecated(),
+                        "warning" or "__warning__" => ParseWarning(),
+                        "format" or "__format__" => ParseFormat(),
+                        _ => throw new NotFiniteNumberException()
+                    };
+                } while (Consume(Comma));
+
+                Requires(LeftParen, LeftParen);
+
+            } while (CheckKind(TokenKind.Attribute));
+
+            return res;
+        }
+
+        #region Attribute Helpers
+        public Attribute ParseDeprecated()
+        {
+            if (Consume(RightParen, TokenKind.String))
+            {
+                Requires(LeftParen);
+                return new(AttributeFlags.Deprecated, _tokens[_idx - 2].val!);
+            }
+
+            return new(AttributeFlags.Deprecated, "Deprecated");
+        }
+
+        public Attribute ParseWarning()
+        {
+            Requires(RightParen, TokenKind.String, LeftParen);
+            return new(AttributeFlags.Warning, WarningStr: _tokens[_idx - 2].val!);
+        }                              
+
+        public Attribute ParseFormat()
+        {
+            Requires(RightParen, Indent, Comma);
+            string kind = _tokens[_idx - 2].val!;
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+            Requires(Comma);
+
+            NumberExpression num2 = (NumberExpression)GetExpression();
+            Requires(LeftParen);
+
+            return new(AttributeFlags.Format, FormatAttribute: new(kind, (int)num1.Value, (int)num2.Value));
+        }
+        #endregion
     }
 }
