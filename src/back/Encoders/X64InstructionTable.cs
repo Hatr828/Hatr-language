@@ -1431,13 +1431,50 @@ namespace Best_language.src.back.Encoders
 
                 Operands = [
                     new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.operand },
-                    new()
-                    {
-                        Kind = X64OperandKind.Immediate,
-                        Role = X64OperandRole.Immediate,
-                        Size = X64Size.immediate,
-                        ImmediateRule = X64ImmediateRule.SignExtendedWhenOperand64
-                    }
+                    new() { Kind = X64OperandKind.Immediate, Role = X64OperandRole.Immediate, Size = X64Size.immediate, ImmediateRule = X64ImmediateRule.SignExtendedWhenOperand64 }
+                ]
+            });
+
+            // shld r/m64, r64, cl
+            Add(new X64Form
+            {
+                Kind = X64Opcode.shld,
+                Map = X64OpcodeMap.Map0F,
+                Opcode = 0xA5,
+                SizeMode = X64OperandSizeMode.Fixed64,
+
+                Operands = [
+                    new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.ModRmReg, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.Fixed, Size = X64Size.@byte, FixedRegister = X64Register.cl }
+                ]
+            });
+
+            // shrd r/m64, r64, cl
+            Add(new X64Form
+            {
+                Kind = X64Opcode.shrd,
+                Map = X64OpcodeMap.Map0F,
+                Opcode = 0xAD,
+                SizeMode = X64OperandSizeMode.Fixed64,
+
+                Operands = [
+                    new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.ModRmReg, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.Fixed, Size = X64Size.@byte, FixedRegister = X64Register.cl }
+                ]
+            });
+
+            // mul r/m64
+            Add(new X64Form
+            {
+                Kind = X64Opcode.mul,
+                Opcode = 0xF7,
+                Extension = 4,
+                SizeMode = X64OperandSizeMode.Fixed64,
+
+                Operands = [
+                    new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword }
                 ]
             });
 
@@ -1888,6 +1925,32 @@ namespace Best_language.src.back.Encoders
                 Operands = [
                     new() { Kind = X64OperandKind.Memory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword },
                     new() { Kind = X64OperandKind.XmmRegister, Role = X64OperandRole.ModRmReg, Size = X64Size.qword }
+                ]
+            });
+
+            // adc r/m64, r64
+            Add(new X64Form
+            {
+                Kind = X64Opcode.adc,
+                Opcode = 0x11,
+                SizeMode = X64OperandSizeMode.Fixed64,
+
+                Operands = [
+                    new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.ModRmReg, Size = X64Size.qword }
+                ]
+            });
+
+            // sbb r/m64, r64
+            Add(new X64Form
+            {
+                Kind = X64Opcode.sbb,
+                Opcode = 0x19,
+                SizeMode = X64OperandSizeMode.Fixed64,
+
+                Operands = [
+                    new() { Kind = X64OperandKind.RegisterOrMemory, Role = X64OperandRole.ModRmRm, Size = X64Size.qword },
+                    new() { Kind = X64OperandKind.Register, Role = X64OperandRole.ModRmReg, Size = X64Size.qword }
                 ]
             });
 

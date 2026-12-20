@@ -169,6 +169,10 @@ namespace Best_language.src.front
 
         private readonly Dictionary<TokenKind[], TypeSymbol> _types = new(new TokenKindSpanComparer())
         {
+            [[TokenKind.Int128]] = TypeTable.Int128(),
+            [[UnSigned, TokenKind.Int128]] = TypeTable.UInt128(),
+            [[Signed, TokenKind.Int128]] = TypeTable.Int128(),
+
             [[Bool]] = TypeTable.Bool(),
             [[TokenKind.Void]] = TypeTable.Void(),
             [[TokenKind.Enum]] = TypeTable.Enum(),
@@ -236,6 +240,9 @@ namespace Best_language.src.front
                 else if (Consume(TokenKind.Extern)) AddFlag(TypeSymbolFlags.Extern);
                 else if (Consume(TokenKind.Const)) AddFlag(TypeSymbolFlags.Const);
                 else if (Consume(TokenKind.Register)) AddFlag(TypeSymbolFlags.Register);
+                else if (Consume(TokenKind.Restrict)) AddFlag(TypeSymbolFlags.Restrict);
+                else if (Consume(TokenKind.Inline)) AddFlag(TypeSymbolFlags.Inline);
+                else if (Consume(TokenKind.Cdecl)) attribute += new Attribute(AttributeFlags.Cdecl);
 
                 else tmp.Add(_tokens[_idx++].kind);
             }
@@ -420,10 +427,30 @@ namespace Best_language.src.front
                     res += Requires(true, Indent) switch
                     {
                         "unused" or "__unused__" => new(AttributeFlags.Unused),
+                        "nodebug" or "__nodebug__" => new(AttributeFlags.NoDebug),
+                        "noreturn" or "__noreturn__" => new(AttributeFlags.NoReturn),
+                        "nothrow" or "__nothrow__" => new(AttributeFlags.NoThrow),
+                        "pure" or "__pure__" => new(AttributeFlags.Pure),
+                        "malloc" or "__malloc__" => new(AttributeFlags.Malloc),
+                        "may_alias" or "__may_alias__" => new(AttributeFlags.MayAlias),
+                        "always_inline" or "__always_inline__" => new(AttributeFlags.AlwaysInline),
+                        "cdecl" or "__cdecl__" => new(AttributeFlags.Cdecl),
+                        "stdcall" or "__stdcall__" => new(AttributeFlags.StdCall),
+                        "dllimport" or "__dllimport__" => new(AttributeFlags.DllImport),
+                        "gnu_inline" or "__gnu_inline__" => new(AttributeFlags.GnuInline),
+                        "return_twice" or "__return_twice__" => new(AttributeFlags.ReturnTwice),
+
+                        "main_vector_width" or "__main_vector_width__" => ParseVectorWidth(),
+                        "target" or "__target__" => ParseTarget(),
+                        "align_value" or "__align_value__" => ParseAlignValue(),
+                        "alloc_align" or "__alloc_align__" => ParseAllocAlign(),
+                        "alloc_size" or "__alloc_size__" => ParseAllocSize(),
+                        "no_sanitize" or "__no_sanitize__" => ParseNoSanitize(),
+                        "nonnull" or "__nonnull__" => ParseNonNull(),
                         "deprecated" or "__deprecated__" => ParseDeprecated(),
                         "warning" or "__warning__" => ParseWarning(),
                         "format" or "__format__" => ParseFormat(),
-                        _ => throw new NotFiniteNumberException()
+                        var name => throw new NotFiniteNumberException(name)
                     };
                 } while (Consume(Comma));
 
@@ -450,7 +477,13 @@ namespace Best_language.src.front
         {
             Requires(RightParen, TokenKind.String, LeftParen);
             return new(AttributeFlags.Warning, WarningStr: _tokens[_idx - 2].val!);
-        }                              
+        }
+
+        public Attribute ParseTarget()
+        {
+            Requires(RightParen, TokenKind.String, LeftParen);
+            return new(AttributeFlags.Target);
+        }
 
         public Attribute ParseFormat()
         {
@@ -464,6 +497,82 @@ namespace Best_language.src.front
             Requires(LeftParen);
 
             return new(AttributeFlags.Format, FormatAttribute: new(kind, (int)num1.Value, (int)num2.Value));
+        }
+
+        public Attribute ParseNoSanitize()
+        {
+            Requires(RightParen);
+
+            do
+            {
+                Requires(TokenKind.String); // should be implemented if compiler analyzer will be added
+            } while (Consume(Comma));
+
+            Requires(LeftParen);
+            return new(AttributeFlags.NoSanitize);
+        }
+
+        public Attribute ParseNonNull()
+        {
+            if (!Consume(RightParen)) return new(AttributeFlags.NonNull);
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+            Requires(Comma);
+
+            if (Consume(LeftParen)) return new(AttributeFlags.NonNull);
+
+            NumberExpression num2 = (NumberExpression)GetExpression();
+            Requires(LeftParen);
+
+            return new(AttributeFlags.NonNull);
+        }
+
+        public Attribute ParseAllocSize()
+        {
+            if (!Consume(RightParen)) return new(AttributeFlags.AllocSize);
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+            Requires(Comma);
+
+            if (Consume(LeftParen)) return new(AttributeFlags.AllocSize);
+
+            NumberExpression num2 = (NumberExpression)GetExpression();
+            Requires(LeftParen);
+
+            return new(AttributeFlags.AllocSize);
+        }
+
+        public Attribute ParseAllocAlign()
+        {
+            if (!Consume(RightParen)) return new(AttributeFlags.AllocAlign);
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+
+            Requires(LeftParen);
+
+            return new(AttributeFlags.AllocAlign);
+        }
+
+        public Attribute ParseVectorWidth()
+        {
+            if (!Consume(RightParen)) return new(AttributeFlags.MainVectorWidth);
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+
+            Requires(LeftParen);
+
+            return new(AttributeFlags.MainVectorWidth);
+        }
+
+        public Attribute ParseAlignValue()
+        {
+            if (!Consume(RightParen)) return new(AttributeFlags.AlignValue);
+
+            NumberExpression num1 = (NumberExpression)GetExpression();
+
+            Requires(LeftParen);
+
+            return new(AttributeFlags.AlignValue);
         }
         #endregion
     }

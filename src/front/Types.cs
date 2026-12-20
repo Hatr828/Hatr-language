@@ -144,7 +144,7 @@ namespace Best_language.src.front
 
     public enum TypeSize
     {
-        @byte = 1, word = 2, dword = 4, qword = 8,
+        @byte = 1, word = 2, dword = 4, qword = 8, oword = 16,
     }
 
     public static class TypeTable
@@ -161,6 +161,9 @@ namespace Best_language.src.front
         public static IntegerTypeSymbol UInt32() => new("u32", TypeSize.dword, false);
         public static IntegerTypeSymbol Int64() => new("i64", TypeSize.qword, true);
         public static IntegerTypeSymbol UInt64() => new("u64", TypeSize.qword, false);
+
+        public static IntegerTypeSymbol Int128() => new("i128", TypeSize.oword, false);
+        public static IntegerTypeSymbol UInt128() => new("u128", TypeSize.oword, true);
 
         public static IntegerTypeSymbol Long() => new("long", TypeSize.qword, true);
         public static IntegerTypeSymbol ULong() => new("ulong", TypeSize.qword, false);

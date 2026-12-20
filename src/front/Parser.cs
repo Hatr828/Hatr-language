@@ -20,6 +20,9 @@ namespace Best_language.src.front
             _idx = 0;
 
             _scopes.AddScope();
+
+            AddPrelude();
+
             while (_idx < _tokens.Count)
             {
                 _result.Add(GetAstNode());
@@ -31,6 +34,13 @@ namespace Best_language.src.front
 
             return new(_result);
         }
+
+        private void AddPrelude()
+        {
+            _scopes.TryAddVariable("__builtin_va_list", NameKind.TypeDef);
+            _scopes.TryAddTypedef("__builtin_va_list", TypeTable.GetPointer(TypeTable.Char()), default);
+        }
+
         private AstNode GetAstNode()
         {
 
@@ -38,6 +48,11 @@ namespace Best_language.src.front
             {
                 switch (_tokens[_idx].kind)
                 {
+                    case TokenKind.Extension:
+                        {
+                            _idx++;
+                            break;
+                        }
                     case >= TokenKind.Int and <= TokenKind.UnSigned:
                         {
                             var (type, isDec) = ParseType(out var attribute);
@@ -250,6 +265,8 @@ namespace Best_language.src.front
         private Expression GetExpression(int priority = 0)
         {
             Expression left;
+
+            if (_tokens[_idx].kind is TokenKind.Extension) _idx++;
 
             switch (_tokens[_idx].kind)
             {
@@ -839,6 +856,11 @@ namespace Best_language.src.front
                     {
                         if ((flags & TypeSymbolFlags.Volatile) is not 0) throw new ArgumentException($"Duplicate qualifer volatile");
                         flags |= TypeSymbolFlags.Volatile;
+                    }
+                    else if (Consume(TokenKind.Restrict))
+                    {
+                        if ((flags & TypeSymbolFlags.Restrict) is not 0) throw new ArgumentException($"Duplicate qualifer volatile");
+                        flags |= TypeSymbolFlags.Restrict;
                     }
                     else break;
                 }

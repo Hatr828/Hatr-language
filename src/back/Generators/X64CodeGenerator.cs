@@ -5,6 +5,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Win32;
 using System.Drawing;
 using System.Net;
+using System.Net.WebSockets;
 using System.Numerics;
 using System.Numerics.Colors;
 using System.Reflection.Emit;
@@ -53,20 +54,24 @@ namespace Best_language.src.back.Generators
                             bool isPointer = binary.Right.Type is PointerTypeSymbol || binary.Left.Type is PointerTypeSymbol;
                             bool resultFloat = binary.Result.Type is FloatTypeSymbol;
 
-                            if (isFloat) OperationBinaryFloatGen(binary);
+                            if (binary.Left.Type is IntegerTypeSymbol  { Size: TypeSize.oword }) OperationBinaryGen128(binary);
+                            else if (isFloat) OperationBinaryFloatGen(binary);
                             else if (isPointer) OperationBinaryPointerGen(binary);
                             else OperationBinaryGen(binary);
 
                             (int slot, X64Size size) = GetOrCreateSlot(binary.Result);
 
-                            if(resultFloat)
+                            if (binary.Result.Type is IntegerTypeSymbol { Size: TypeSize.oword })
+                            {
+                                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword), X64Operand.Reg(X64Register.rax)));
+                                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot + 8, X64Size.qword), X64Operand.Reg(X64Register.rdx)));
+                            }
+                            else if(resultFloat)
                                 Emit(new(size == X64Size.dword ? X64Opcode.movss : X64Opcode.movsd,
                                     X64Operand.Mem(X64Register.rbp, -slot, size),
                                     X64Operand.Reg(X64Register.xmm0)));
                             else
-                                Emit(new(X64Opcode.mov,
-                                    X64Operand.Mem(X64Register.rbp, -slot, size),
-                                    X64Operand.Reg(GetRegisterSame(binary.Result))));
+                                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, size), X64Operand.Reg(GetRegisterSame(binary.Result))));
 
                             break;
                         }
@@ -263,6 +268,16 @@ namespace Best_language.src.back.Generators
 
                             break;
                         }
+                    case IrVariable variable when variable.Left.Type is IntegerTypeSymbol { Size: TypeSize.oword }:
+                        {
+                            LoadValue128(variable.Right, X64Register.rax, X64Register.rdx);
+
+                            var (slot, _) = GetOrCreateSlot(variable.Left);
+
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword), X64Operand.Reg(X64Register.rax)));
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot + 8, X64Size.qword), X64Operand.Reg(X64Register.rdx)));
+                            break;
+                        }
                     case IrVariable variable:
                         {
                             var type = variable.Right.Type;
@@ -276,14 +291,27 @@ namespace Best_language.src.back.Generators
 
                             (int slot, X64Size size) = GetOrCreateSlot(variable.Left);
 
-                            Emit(new(opcode,
-                                X64Operand.Mem(X64Register.rbp, -slot, size),
-                                X64Operand.Reg(reg)));
+                            Emit(new(opcode, X64Operand.Mem(X64Register.rbp, -slot, size), X64Operand.Reg(reg)));
                             break;
                         }
                     case IrDeclaration dec:
                         {
                             CreateSlot(dec.Left, dec.Alignment);
+                            break;
+                        }
+                    case IrLoad address when address.Left.Type is IntegerTypeSymbol { Size: TypeSize.oword }:
+                        {
+                            (int slot, _) = GetOrCreateSlot(address.Left);
+                            LoadValue(address.Right, X64Register.rcx);
+
+                            var low = X64Operand.Reg(X64Register.rax);
+                            var high = X64Operand.Reg(X64Register.rdx);
+
+                            Emit(new(X64Opcode.mov, low, X64Operand.Mem(X64Register.rcx, address.Offset, X64Size.qword)));
+                            Emit(new(X64Opcode.mov, high, X64Operand.Mem(X64Register.rcx, address.Offset + 8, X64Size.qword)));
+
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword), low));
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot + 8, X64Size.qword), high));
                             break;
                         }
                     case IrLoad address:
@@ -292,13 +320,9 @@ namespace Best_language.src.back.Generators
 
                             LoadValue(address.Right, X64Register.rcx);
 
-                            Emit(new(X64Opcode.mov,
-                                X64Operand.Reg(GetRegister(size)),
-                                X64Operand.Mem(X64Register.rcx, address.Offset, size)));
+                            Emit(new(X64Opcode.mov, X64Operand.Reg(GetRegister(size)), X64Operand.Mem(X64Register.rcx, address.Offset, size)));
 
-                            Emit(new(X64Opcode.mov,
-                                X64Operand.Mem(X64Register.rbp, -slot, size),
-                                X64Operand.Reg(GetRegister(size))));
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, size), X64Operand.Reg(GetRegister(size))));
                             break;
                         }
                     case IrCopyAggregate copy:
@@ -355,6 +379,15 @@ namespace Best_language.src.back.Generators
                                 X64Operand.Mem(X64Register.rbp, -offset, X64Size.qword),
                                 X64Operand.Reg(X64Register.rax)));
 
+                            break;
+                        }
+                    case IrStore store when store.Right.Type is IntegerTypeSymbol { Size: TypeSize.oword }:
+                        {
+                            LoadValue128(store.Right, X64Register.rax, X64Register.rdx);
+                            LoadValue(store.Left, X64Register.rcx);
+
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rcx, store.Offset, X64Size.qword), X64Operand.Reg(X64Register.rax)));
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rcx, store.Offset + 8, X64Size.qword), X64Operand.Reg(X64Register.rdx)));
                             break;
                         }
                     case IrStore store:
@@ -562,6 +595,67 @@ namespace Best_language.src.back.Generators
 
             bool rightSigned = conversion.Right.Type is IntegerTypeSymbol integer && integer.IsSigned;
             bool leftSigned = conversion.Left.Type is IntegerTypeSymbol integer2 && integer2.IsSigned;
+
+            if (conversion.Left.Type is IntegerTypeSymbol { Size: TypeSize.oword })
+            {
+                var low = X64Operand.Reg(X64Register.rax);
+                var high = X64Operand.Reg(X64Register.rdx);
+
+                if (conversion.Right.Type is IntegerTypeSymbol { Size: TypeSize.oword }) LoadValue128(conversion.Right, X64Register.rax, X64Register.rdx);
+                else
+                {
+                    var sourceRegister = GetRegisterSame(rightSize);
+                    LoadValue(conversion.Right, sourceRegister);
+                    var source = X64Operand.Reg(sourceRegister);
+
+                    if (rightSigned)
+                    {
+                        if (rightSize < 8)
+                        {
+                            var extend = rightSize is 4 ? X64Opcode.movsxd : X64Opcode.movsx;
+                            Emit(new(extend, low, source));
+                        }
+
+                        Emit(new(X64Opcode.cqo));
+                    }
+                    else
+                    {
+                        if (rightSize < 4) Emit(new(X64Opcode.movzx, X64Operand.Reg(X64Register.eax), source));
+
+                        Emit(new(X64Opcode.xor, X64Operand.Reg(X64Register.edx), X64Operand.Reg(X64Register.edx)));
+                    }
+                }
+
+                var (slot, _) = GetOrCreateSlot(conversion.Left);
+
+                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword), low));
+                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot + 8, X64Size.qword), high));
+
+                return;
+            }
+
+            if (conversion.Right.Type is IntegerTypeSymbol { Size: TypeSize.oword })
+            {
+                bool targetBool = conversion.Left.Type is BoolTypeSymbol;
+
+                var (dstSlot, dstSize) = GetOrCreateSlot(conversion.Left);
+                var res = X64Operand.Reg(GetRegisterSame(leftSize));
+
+                if (targetBool)
+                {
+                    LoadValue128(conversion.Right, X64Register.rax, X64Register.rdx);
+                    Emit(new(X64Opcode.or, X64Operand.Reg(X64Register.rax), X64Operand.Reg(X64Register.rdx)));
+                    Emit(new(X64Opcode.setne, res));
+                }
+                else
+                {
+                    var (srcSlot, _) = GetSlot(conversion.Right);
+                    Emit(new(X64Opcode.mov, res, X64Operand.Mem(X64Register.rbp, -srcSlot, dstSize)));
+                }
+
+                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -dstSlot, dstSize), res));
+                return;
+            }
 
             if (leftFloat && !rightFloat && rightSize == 8 && !rightSigned)
             {

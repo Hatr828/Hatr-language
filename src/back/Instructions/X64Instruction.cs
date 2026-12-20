@@ -42,11 +42,12 @@
         lea,
         or, and, xor,
         shl, sar, shr,
-        cmp, test,
+        cmp, test, 
+        adc, sbb,
         sub, add,
 
         // varies
-        imul,
+        imul, shld, shrd, mul,
 
         // float/double 2 operands
 

@@ -52,7 +52,7 @@ namespace Best_language.src.back.Printers
                             $"{GetStringFromOperand(instruction.Operands[0])}");
                         break;
 
-                    case X64Opcode.imul:
+                    case >= X64Opcode.imul and <= X64Opcode.mul:
                         AppendInstructionVaries(sb, instruction);
                         break;
 

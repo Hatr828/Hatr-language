@@ -1,6 +1,7 @@
 ﻿using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using Best_language.src.middle;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -210,18 +211,18 @@ namespace Best_language.src.back.Generators
                     {
                         PointerTypeSymbol tmp = (PointerTypeSymbol)binary.Left.Type;
                         Emit(new(X64Opcode.imul, X64Operand.Reg(r), X64Operand.Reg(r), X64Operand.Imm(X64Size.@byte, GetTypeSize(tmp.ElementType))));
-                        Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
+                        Emit(new(GetOpcodeFromOperation(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
                     }
                     else 
                     {
                         PointerTypeSymbol tmp = (PointerTypeSymbol)binary.Right.Type;
                         Emit(new(X64Opcode.imul, X64Operand.Reg(l), X64Operand.Reg(l), X64Operand.Imm(X64Size.@byte, GetTypeSize(tmp.ElementType))));
-                        Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(r), X64Operand.Reg(l)));
+                        Emit(new(GetOpcodeFromOperation(binary.Op), X64Operand.Reg(r), X64Operand.Reg(l)));
                     }
                     break;
 
                 case >= Operation.LessThan and <= Operation.NotEquals:
-                    Compare(GetOpcodeFromOperationInt(binary.Op), l, r, GetX64Size(binary.Result.Type));
+                    Compare(GetOpcodeFromOperation(binary.Op), l, r, GetX64Size(binary.Result.Type));
                     break;
                 default:
                     throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
@@ -261,15 +262,15 @@ namespace Best_language.src.back.Generators
             switch (binary.Op)
             {
                 case >= Operation.PlusEquals and <= Operation.BitOr:
-                    Emit(new(GetOpcodeFromOperationInt(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
+                    Emit(new(GetOpcodeFromOperation(binary.Op), X64Operand.Reg(l), X64Operand.Reg(r)));
                     break;
 
                 case >= Operation.LessThan and <= Operation.NotEquals when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
-                    Compare(GetOpcodeFromOperationInt(binary.Op, true), l, r, GetX64Size(binary.Result.Type));
+                    Compare(GetOpcodeFromOperation(binary.Op, true), l, r, GetX64Size(binary.Result.Type));
                     break;
 
                 case >= Operation.LessThan and <= Operation.NotEquals:
-                    Compare(GetOpcodeFromOperationInt(binary.Op), l, r, GetX64Size(binary.Result.Type));
+                    Compare(GetOpcodeFromOperation(binary.Op), l, r, GetX64Size(binary.Result.Type));
                     break;
 
                 case Operation.Divide when binary.Left.Type is IntegerTypeSymbol { IsSigned: false }:
@@ -311,8 +312,212 @@ namespace Best_language.src.back.Generators
                     throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
             }
         }
+        private void OperationBinaryGen128(IrBinary binary)
+        {
+            if (binary.Op is Operation.LeftShift or Operation.RightShift)
+            {
+                OperationShiftGen128(binary);
+                return;
+            }
 
-        private static X64Opcode GetOpcodeFromOperationInt(Operation op, bool unsigned = false) => op switch
+            if (binary.Op is Operation.Divide or Operation.DivisionRem or Operation.DivideEquals or Operation.DivisionRemEquals)
+            {
+                OperationDivRem128(binary);
+                return;
+            }
+
+            LoadValue128(binary.Left, X64Register.rax, X64Register.rdx);
+            LoadValue128(binary.Right, X64Register.r8, X64Register.r9);
+
+            var lowLeft = X64Operand.Reg(X64Register.rax);
+            var highLeft = X64Operand.Reg(X64Register.rdx);
+            var lowRight = X64Operand.Reg(X64Register.r8);
+            var highRight = X64Operand.Reg(X64Register.r9);
+
+            switch (binary.Op)
+            {
+                case Operation.Multiply or Operation.MultiplyEquals:
+                    var cross = X64Operand.Reg(X64Register.r10);
+
+                    Emit(new(X64Opcode.mov, cross, lowLeft));
+                    Emit(new(X64Opcode.imul, cross, highRight));
+                    Emit(new(X64Opcode.imul, highLeft, lowRight));
+                    Emit(new(X64Opcode.add, cross, highLeft));
+
+                    Emit(new(X64Opcode.mul, lowRight));
+                    Emit(new(X64Opcode.add, highLeft, cross));
+                    break;
+
+                case >= Operation.PlusEquals and <= Operation.BitOr:
+                    var lowOpcode = GetOpcodeFromOperation(binary.Op);
+                    var highOpcode = GetHighOpcode(lowOpcode);
+
+                    Emit(new(lowOpcode, lowLeft, lowRight));
+                    Emit(new(highOpcode, highLeft, highRight));
+                    break;
+
+                case >= Operation.LessThan and <= Operation.NotEquals:
+                    bool unsigned = binary.Left.Type is IntegerTypeSymbol { IsSigned: false };
+                    var compareLow = X64Operand.Label($"cmp128_low_{_idx}");
+                    var done = X64Operand.Label($"cmp128_done_{_idx}");
+                    var al = X64Operand.Reg(X64Register.al);
+
+                    Emit(new(X64Opcode.cmp, highLeft, highRight));
+                    Emit(new(X64Opcode.jz, compareLow));
+
+                    Emit(new(GetOpcodeFromOperation(binary.Op, unsigned), al));
+                    Emit(new(X64Opcode.jmp, done));
+
+                    Emit(new(X64Opcode.label, compareLow));
+                    Emit(new(X64Opcode.cmp, lowLeft, lowRight));
+                    Emit(new(GetOpcodeFromOperation(binary.Op, true), al));
+
+                    Emit(new(X64Opcode.label, done));
+                    Emit(new(X64Opcode.movzx, X64Operand.Reg(X64Register.eax), al));
+                    break;
+
+                default:
+                    throw new NotImplementedException($"Unsupported unary operation: {binary.Op}");
+            }
+        }
+
+        private void OperationDivRem128(IrBinary binary)
+        {
+            LoadValue128(binary.Left, X64Register.rax, X64Register.rdx);
+            LoadValue128(binary.Right, X64Register.r8, X64Register.r9);
+
+            var low = X64Operand.Reg(X64Register.rax);
+            var high = X64Operand.Reg(X64Register.rdx);
+            var divisorLow = X64Operand.Reg(X64Register.r8);
+            var divisorHigh = X64Operand.Reg(X64Register.r9);
+            var remainderLow = X64Operand.Reg(X64Register.r10);
+            var remainderHigh = X64Operand.Reg(X64Register.r11);
+            var rcx = X64Operand.Reg(X64Register.rcx);
+            var ecx = X64Operand.Reg(X64Register.ecx);
+
+            bool isRemainderOp = binary.Op is Operation.DivisionRem or Operation.DivisionRemEquals;
+            bool signed = binary.Left.Type is IntegerTypeSymbol { IsSigned: true };
+
+            var (slot, _) = GetOrCreateSlot(binary.Result);
+            var signSlot = X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword);
+
+            if (signed)
+            {
+                Emit(new(X64Opcode.mov, rcx, high));
+                if (!isRemainderOp) Emit(new(X64Opcode.xor, rcx, divisorHigh));
+                Emit(new(X64Opcode.mov, signSlot, rcx));
+
+                NegateIfNeg(low, high, "left_r");
+                NegateIfNeg(divisorLow, divisorHigh, "right_r");
+            }
+
+            var loop = X64Operand.Label($"div128_loop_{_idx}");
+            var setBit = X64Operand.Label($"div128_set_bit_{_idx}");
+            var next = X64Operand.Label($"div128_next_{_idx}");
+
+            Emit(new(X64Opcode.xor, remainderLow, remainderLow));
+            Emit(new(X64Opcode.xor, remainderHigh, remainderHigh));
+            Emit(new(X64Opcode.mov, ecx, X64Operand.Imm(X64Size.dword, 128)));
+
+            Emit(new(X64Opcode.label, loop));
+            Emit(new(X64Opcode.add, low, low));
+            Emit(new(X64Opcode.adc, high, high));
+            Emit(new(X64Opcode.adc, remainderLow, remainderLow));
+            Emit(new(X64Opcode.adc, remainderHigh, remainderHigh));
+
+            Emit(new(X64Opcode.sub, remainderLow, divisorLow));
+            Emit(new(X64Opcode.sbb, remainderHigh, divisorHigh));
+            Emit(new(X64Opcode.jnz, setBit));
+
+            Emit(new(X64Opcode.add, remainderLow, divisorLow));
+            Emit(new(X64Opcode.adc, remainderHigh, divisorHigh));
+            Emit(new(X64Opcode.jmp, next));
+
+            Emit(new(X64Opcode.label, setBit));
+            Emit(new(X64Opcode.or, ecx, X64Operand.Imm(X64Size.@byte, 1)));
+
+            Emit(new(X64Opcode.label, next));
+            Emit(new(X64Opcode.sub, ecx, X64Operand.Imm(X64Size.@byte, 1)));
+            Emit(new(X64Opcode.jnz, loop));
+
+            if (isRemainderOp)
+            {
+                Emit(new(X64Opcode.mov, low, remainderLow));
+                Emit(new(X64Opcode.mov, high, remainderHigh));
+            }
+
+            if (signed) NegateIfNeg(low, high, $"div128_res_{_idx}", signSlot);
+
+            void NegateIfNeg(X64Operand valLow, X64Operand valHigh, string label, X64Operand? savedSign = null)
+            {
+                var done = X64Operand.Label($"div128_{label}_{_idx}");
+                Emit(new(X64Opcode.mov, rcx, savedSign ?? valHigh));
+                Emit(new(X64Opcode.shr, rcx, X64Operand.Imm(X64Size.@byte, 63)));
+                Emit(new(X64Opcode.jz, done));
+
+                Emit(new(X64Opcode.xor, ecx, ecx));
+                Emit(new(X64Opcode.neg, valLow));
+                Emit(new(X64Opcode.adc, valHigh, rcx));
+                Emit(new(X64Opcode.neg, valHigh));
+
+                Emit(new(X64Opcode.label, done));
+            }
+        }
+
+        private void OperationShiftGen128(IrBinary binary)
+        {
+            LoadValue128(binary.Left, X64Register.rax, X64Register.rdx);
+            LoadValue(binary.Right, X64Register.ecx);
+
+            var low = X64Operand.Reg(X64Register.rax);
+            var high = X64Operand.Reg(X64Register.rdx);
+            var eax = X64Operand.Reg(X64Register.eax);
+            var edx = X64Operand.Reg(X64Register.edx);
+            var count = X64Operand.Reg(X64Register.cl);
+
+            bool shifhLeft = binary.Op is Operation.LeftShift;
+            bool signed = binary.Left.Type is IntegerTypeSymbol { IsSigned: false };
+            var rightShift = signed ? X64Opcode.sar : X64Opcode.shr;
+
+            var wide = X64Operand.Label($"shift_128_wide_{_idx}");
+            var done = X64Operand.Label($"shift_128_done_{_idx}");
+
+            Emit(new(X64Opcode.test, count, X64Operand.Imm(X64Size.@byte, 64)));
+            Emit(new(X64Opcode.jnz, wide));
+
+            if (shifhLeft)
+            {
+                Emit(new(X64Opcode.shld, high, low, count));
+                Emit(new(X64Opcode.shl, low, count));
+            }
+            else
+            {
+                Emit(new(X64Opcode.shrd, low, high, count));
+                Emit(new(rightShift, high, count));
+            }
+
+            Emit(new(X64Opcode.jmp, done));
+            Emit(new(X64Opcode.label, wide));
+
+            if (shifhLeft)
+            {
+                Emit(new(X64Opcode.mov, high, low));
+                Emit(new(X64Opcode.shl, high, count));
+                Emit(new(X64Opcode.xor, eax, eax));
+            }
+            else
+            {
+                Emit(new(X64Opcode.mov, low, high));
+                Emit(new(rightShift, low, count));
+
+                if (signed) Emit(new(X64Opcode.sar, high, X64Operand.Imm(X64Size.@byte, 63)));
+                else Emit(new(X64Opcode.xor, edx, edx));
+            }
+
+            Emit(new(X64Opcode.label, done));
+        }
+
+        private static X64Opcode GetOpcodeFromOperation(Operation op, bool unsigned = false) => op switch
         {
             Operation.PlusEquals or Operation.Plus => X64Opcode.add,
             Operation.MinusEquals or Operation.Minus => X64Opcode.sub,
@@ -330,6 +535,16 @@ namespace Best_language.src.back.Generators
 
             _ => throw new NotImplementedException()
         };
+
+        private static X64Opcode GetHighOpcode(X64Opcode op) => op switch
+        {
+            X64Opcode.add => X64Opcode.adc,
+            X64Opcode.sub => X64Opcode.sbb,
+            X64Opcode.and or X64Opcode.xor or X64Opcode.or => op,
+
+            _ => throw new NotImplementedException()
+        };
+
         private static X64Opcode GetOpcodeFromOperationFloat(Operation op, bool isFloat) => op switch
         {
             Operation.PlusEquals or Operation.Plus => isFloat ? X64Opcode.addss : X64Opcode.addsd,
@@ -490,6 +705,14 @@ namespace Best_language.src.back.Generators
             Emit(new(X64Opcode.movzx,
                 X64Operand.Reg(X64Register.eax),
                 X64Operand.Reg(X64Register.al)));
+        }
+
+        private void LoadValue128(IrValue value, X64Register low, X64Register high)
+        {
+            var (slot, _) = GetSlot(value);
+
+            Emit(new(X64Opcode.mov, X64Operand.Reg(low), X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword)));
+            Emit(new(X64Opcode.mov, X64Operand.Reg(high), X64Operand.Mem(X64Register.rbp, -slot + 8, X64Size.qword)));
         }
 
         private void LoadValue(IrValue value, X64Register register)

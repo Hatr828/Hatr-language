@@ -58,6 +58,15 @@ namespace Best_language.src.front
             _definitions.Add("__STDC__", new Macro(null, [new(TokenKind.Number, "1", default)]));
             _definitions.Add("__DATE__", new Macro(null, [new(TokenKind.String, date, default)]));
             _definitions.Add("__TIME__", new Macro(null, [new(TokenKind.String, now.ToString("HH:mm:ss", culture), default)]));
+
+            _definitions.Add("_WIN32", new Macro(null, [new(TokenKind.Number, "1", default)]));
+            _definitions.Add("_WIN64", new Macro(null, [new(TokenKind.Number, "1", default)]));
+            _definitions.Add("__x86_64__", new Macro(null, [new(TokenKind.Number, "1", default)]));
+            _definitions.Add("__GNUC__", new Macro(null, [new(TokenKind.Number, "4", default)]));
+            _definitions.Add("__GNUC__MINOR__", new Macro(null, [new(TokenKind.Number, "2", default)]));
+            _definitions.Add("__GNUC__PATCHLEVEL__", new Macro(null, [new(TokenKind.Number, "1", default)]));
+
+            _definitions.Add("__SIZEOF_INT128__", new Macro(null, [new(TokenKind.Number, "16", default)]));
         }
 
         private void PreProcessCore()

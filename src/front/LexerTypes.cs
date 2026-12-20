@@ -40,15 +40,15 @@ namespace Best_language.src.front
 
     public enum TokenKind : byte
     {
-        Hash, NewLine,
+        Hash, NewLine, Extension, Asm,
 
         Typedef, Sizeof, CharLiteral,
         Arrow, Question,
 
         // Do not move
-        Int,
-        Attribute,
-        Extern, Register, Const, Static, Auto,
+        Int, Int128,
+        Attribute, Cdecl,
+        Extern, Register, Const, Static, Auto, Restrict, Inline,
         Volatile, 
         Enum, Struct, Union,
         Void,
@@ -102,6 +102,11 @@ namespace Best_language.src.front
         public readonly static Dictionary<string, TokenKind> keywords = new()
         {
             ["__attribute__"] = TokenKind.Attribute,
+            ["__cdecl"] = TokenKind.Cdecl,
+
+            ["asm"] = TokenKind.Asm,
+            ["__asm"] = TokenKind.Asm,
+            ["__asm__"] = TokenKind.Asm,
 
             ["typedef"] = TokenKind.Typedef,
             ["sizeof"] = TokenKind.Sizeof,
@@ -109,10 +114,28 @@ namespace Best_language.src.front
             ["auto"] = TokenKind.Auto,
             ["extern"] = TokenKind.Extern,
             ["static"] = TokenKind.Static,
-            ["const"] = TokenKind.Const,
-            ["register"] = TokenKind.Register,
-            ["volatile"] = TokenKind.Volatile,
 
+            ["restrict"] = TokenKind.Restrict,
+            ["__restrict"] = TokenKind.Restrict,
+            ["__restrict__"] = TokenKind.Restrict,
+
+            ["inline"] = TokenKind.Inline,
+            ["__inline"] = TokenKind.Inline,
+            ["__inline__"] = TokenKind.Inline,
+
+            ["extension"] = TokenKind.Extension,
+
+            ["const"] = TokenKind.Const,
+            ["__const"] = TokenKind.Const,
+            ["__const__"] = TokenKind.Const,
+
+            ["register"] = TokenKind.Register,
+
+            ["volatile"] = TokenKind.Volatile,
+            ["__volatile"] = TokenKind.Volatile,
+            ["__volatile__"] = TokenKind.Volatile,
+
+            ["__int128"] = TokenKind.Int128,
             ["union"] = TokenKind.Union,
             ["struct"] = TokenKind.Struct,
             ["enum"] = TokenKind.Enum,

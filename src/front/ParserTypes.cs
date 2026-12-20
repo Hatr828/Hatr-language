@@ -398,17 +398,40 @@ namespace Best_language.src.front
         Volatile = 4,
         Register = 8,
         Extern = 16,
-        Auto = 32
+        Auto = 32,
+        Restrict = 64,
+        Inline = 128,
     }
 
     [Flags]
-    public enum AttributeFlags : byte
+    public enum AttributeFlags : uint
     {
         None = 0,
-        Unused = 1,
-        Deprecated = 2,
-        Warning = 4,
-        Format = 8,
+        Unused = 1 << 0,
+        Deprecated = 1 << 1,
+        Warning = 1 << 2,
+        Format = 1 << 3,
+        NoDebug = 1 << 4,
+        NoSanitize = 1 << 5,
+        NonNull = 1 << 6,
+        NoReturn = 1 << 7,
+        NoThrow = 1 << 8,
+        Pure = 1 << 9,
+        Malloc = 1 << 10,
+        AllocSize = 1 << 11,
+        AllocAlign = 1 << 12,
+        AlignValue = 1 << 13,
+        MayAlias = 1 << 14,
+        AlwaysInline = 1 << 15,
+
+        Cdecl = 1 << 16,
+        StdCall = 1 << 17,
+        DllImport = 1 << 18,
+
+        GnuInline = 1 << 19,
+        ReturnTwice = 1 << 20,
+        Target = 1 << 21,
+        MainVectorWidth = 1 << 22,
     }
 
     public record struct Attribute(AttributeFlags Flags, string? DeprecatedStr = null, string? WarningStr = null, FormatAttribute? FormatAttribute = null)
