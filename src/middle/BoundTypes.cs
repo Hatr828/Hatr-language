@@ -62,9 +62,10 @@ namespace Best_language.src.middle
         public override string PrintName => $"{GetType().Name}: {Variable.Name} ({Variable.Type})";
         public override IEnumerable<BoundNode> Children => Initializer is { } t ? [t] : [];
     }
-    public class BoundAssignmentExpression(BoundExpression left, BoundExpression right, Operation? op = null) : BoundExpression(left.Type)
+    public class BoundAssignmentExpression(BoundExpression left, BoundExpression right, Operation? op = null, TypeSymbol? operationType = null) : BoundExpression(left.Type)
     {
         public Operation? Op { get; } = op;
+        public TypeSymbol OperationType { get; } = operationType ?? left.Type;
         public BoundExpression Left { get; } = left;
         public BoundExpression Right { get; } = right;
         public override IEnumerable<BoundNode> Children => [Right, Left];

@@ -1,10 +1,5 @@
-﻿using Best_language.src.back.Instructions;
-using Best_language.src.front;
+﻿using Best_language.src.front;
 using System.Buffers.Binary;
-using System.Diagnostics;
-using System.IO.IsolatedStorage;
-using System.Net;
-using System.Reflection.Emit;
 
 namespace Best_language.src.middle
 {
@@ -38,7 +33,7 @@ namespace Best_language.src.middle
 
         private void Emit(IrInstruction instruction)
         {
-            _currentProgram.Instructions.Add(instruction);
+            _currentBlock.Instructions.Add(instruction);
         }
         private IrValue ResolveVariable(VariableSymbol variable)
         {
@@ -64,8 +59,9 @@ namespace Best_language.src.middle
             var (right, rightOffset) = LowerAddress(ex);
 
             var left = NewIrValue(type);
-            var res = NewIrValue(TypeTable.GetPointer(type));
+            _currentFunc.Blocks[0].Instructions.Add(new IrDeclaration(left, BoundTree.GetTypeAlignment(type)));
 
+            var res = NewIrValue(TypeTable.GetPointer(type));
             Emit(new IrUnary(Operation.ReferenceOf, left, res));
             Emit(new IrCopyAggregate(res, 0, right, rightOffset, type.Size));
             return res;
@@ -78,8 +74,9 @@ namespace Best_language.src.middle
             var (right, rightOffset) = LowerAddress(ex);
 
             var left = NewIrValue(type);
-            var res = NewIrValue(TypeTable.GetPointer(type));
+            _currentFunc.Blocks[0].Instructions.Add(new IrDeclaration(left, BoundTree.GetTypeAlignment(type)));
 
+            var res = NewIrValue(TypeTable.GetPointer(type));
             Emit(new IrUnary(Operation.ReferenceOf, left, res));
             Emit(new IrCopyAggregate(res, 0, right, rightOffset, type.Size));
             return res;
@@ -245,6 +242,7 @@ namespace Best_language.src.middle
 
                         return (current, 0);
                     }
+                case BoundTernaryExpression { Type: StructTypeSymbol or UnionTypeSymbol } ternary: return (LowerExpression(ternary), 0);
 
                 default: throw new InvalidOperationException($"Cannot take address of {expression}");
             }
@@ -278,12 +276,16 @@ namespace Best_language.src.middle
                     {   
                         if (func.IsImport)
                         {
-                            var name = NewLabelName("__compiler_data");
-                            Emit(new IrLabel(name));
+                            var name = func.FuncType.LinkName;
 
-                            Emit(new IrJumpImport(func.FuncType.Name));
+                            if (!_fixups.ImportGags.TryGetValue(name, out var label))
+                            {
+                                label = NewLabelName("__compiler_import");
+                                _fixups.ImportGags.Add(name, label);
+                            }
 
-                            return (name, 0, DataFixupKind.Function);
+                            _fixups.imports.Add(name);
+                            return (label, 0, DataFixupKind.Function);
                         }
 
                         return (func.FuncType.Name, 0, DataFixupKind.Function);
@@ -526,6 +528,81 @@ namespace Best_language.src.middle
             Emit(new IrInlineAsm(asm.Instructions, bindings, asm.Cobbers, asm.IsVolatile));
 
             foreach (var i in stores) Emit(i);
+        }
+
+        private IrBlock NewBlock(string label)
+        {
+            var block = new IrBlock(NewLabelName(label));
+            _currentFunc.Blocks.Add(block);
+            return block;
+        }
+
+        private static bool PassIndirectly(TypeSymbol type) => type switch
+        {
+            StructTypeSymbol st => st.Size is not (1 or 2 or 4 or 8),
+            UnionTypeSymbol ut => ut.Size is not (1 or 2 or 4 or 8),
+            _ => false,
+        };
+
+        private void LowerLocalInitializer(IrValue address, int offset, TypeSymbol type, BoundExpression? initializer)
+        {
+            var elements = initializer as BoundArrExpression;
+
+            switch (type)
+            {
+                case ArrayTypeSymbol arr:
+                    {
+                        int elSize = TypeTable.GetTypeSize(arr.Type);
+
+                        for (int i = 0; i < arr.Size; i++)
+                        {
+                            LowerLocalInitializer(address, offset + i * elSize, arr.Type, GetInitializerElement(elements, i));
+                        }
+                        return;
+                    }
+
+                case StructTypeSymbol st when initializer is null or BoundArrExpression:
+                    {
+                        for (int i = 0; i < st.Fields.Count; i++)
+                        {
+                            var field = st.Fields[i];
+
+                            LowerLocalInitializer(address, offset + field.Offset, field.Type, GetInitializerElement(elements, i));
+                        }
+                        return;
+                    }
+                case UnionTypeSymbol @union when initializer is null or BoundArrExpression:
+                    {
+                        LowerLocalInitializer(address, offset + @union.Fields[0].Offset, @union.Fields[0].Type, GetInitializerElement(elements, 0));
+                        return;
+                    }
+
+                case StructTypeSymbol or UnionTypeSymbol:
+                    {
+                        var source = LowerExpression(initializer);
+                        Emit(new IrCopyAggregate(address, offset, source, 0, TypeTable.GetTypeSize(type)));
+                        return;
+                    }
+
+                default:
+                    {
+                        IrValue val;
+
+                        if (initializer is not null) val = LowerExpression(initializer);
+                        else if (type is FloatTypeSymbol) val = EmitConstant(0.0, type);
+                        else val = EmitConstant(0UL, type);
+
+                        Emit(new IrStore(address, offset, val));
+                        return;
+                    }
+            }
+        }
+
+        private BoundExpression? GetInitializerElement(BoundArrExpression? initializer, int idx)
+        {
+            if (initializer is null || idx >= initializer.Right.Count) return null;
+
+            return initializer.Right[initializer.Right.Count - 1 - idx];
         }
     }
 }

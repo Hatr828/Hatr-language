@@ -1,11 +1,9 @@
 using Best_language.src.back;
 using Best_language.src.back.Encoders;
-using Best_language.src.back.Generators;
 using Best_language.src.back.Instructions;
 using Best_language.src.back.Printers;
 using Best_language.src.front;
 using Best_language.src.middle;
-using Microsoft.Extensions.Primitives;
 using System.Diagnostics;
 
 namespace Best_language.src
@@ -33,14 +31,16 @@ namespace Best_language.src
 
 int main() {
     printf(""Hello, World!\n"");
+    int a = 0;
+    a || 1;
     return 0;
 }
 ";
                 baseCodePath = AppContext.BaseDirectory;
 
-                string tmpPath = "C:\\Users\\hatr6\\Downloads\\puredoom-sdl3-flat.c";
-                code = GetCodeFromFile(tmpPath);
-                baseCodePath = Path.GetDirectoryName(tmpPath)!;
+                //string tmpPath = "C:\\Users\\hatr6\\Downloads\\puredoom-sdl3-flat.c";
+                //code = GetCodeFromFile(tmpPath);
+                //baseCodePath = Path.GetDirectoryName(tmpPath)!;
 #endif
             }
             else
@@ -119,6 +119,7 @@ int main() {
             Console.Out.Flush();
             sw.Restart();
 
+#if A
             X64CodeGenerator codeGen = new(irProgram);
             List<X64Instruction> instructions = codeGen.GenerateInstructions(fixups);
 
@@ -151,6 +152,7 @@ int main() {
             RunProcess("program_.exe", "");
 
             Console.Out.Flush();
+#endif
         }
 
         private static string GetCodeFromFile(string s)

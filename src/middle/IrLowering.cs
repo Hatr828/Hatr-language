@@ -10,8 +10,12 @@ namespace Best_language.src.middle
     {
         private int _nextId;
         private int _nextLebelId;
-        private readonly IrProgram _currentProgram = new();
+        private IrProgram _currentProgram = new();
+        private IrFunc _currentFunc = null!;
+        private IrBlock _currentBlock = null!;
+
         private readonly Dictionary<VariableSymbol, IrValue> _variables = [];
+
         private readonly Stack<string> _breaks = [];
         private readonly Stack<string> _continues = [];
 
@@ -47,6 +51,9 @@ namespace Best_language.src.middle
 
         public void LowerNode(BoundStatement node)
         {
+            if (_currentBlock is { Terminator: not null } && node is not (BoundCaseDeclaration or BoundGotoDeclaration or BoundFuncDeclaration or BoundEmptyStatement))
+                _currentBlock = NewBlock("unreachable");
+
             switch (node)
             {
                 case BoundAsmStatement asm:
@@ -55,30 +62,28 @@ namespace Best_language.src.middle
                 case BoundVariablesDeclaration variables:
                     foreach (var variable in variables.Variables) LowerNode(variable);
                     return;
-                case BoundVariableDeclaration variable when variable.Variable.Type is (ArrayTypeSymbol or StructTypeSymbol) && variable.Initializer is BoundArrExpression initializer:
-                    {
-                        var array = LowerExpression(initializer);
-                        _variables.Add(variable.Variable, array);
-                        return;
-                    }
                 case BoundVariableDeclaration variable:
                     {
-                        if (variable.Initializer is null)
+                        var type = variable.Variable.Type;
+                        var slot = NewIrValue(type);
+
+                        _currentFunc.Blocks[0].Instructions.Add(new IrDeclaration(slot, BoundTree.GetTypeAlignment(type)));
+
+                        _variables.Add(variable.Variable, slot);
+
+                        if (variable.Initializer is not null)
                         {
-                            var t = NewIrValue(variable.Variable.Type);
-                            Emit(new IrDeclaration(t));
-                            _variables.Add(variable.Variable, t);
-                            return;
+                            var address = NewIrValue(TypeTable.GetPointer(type));
+                            Emit(new IrUnary(Operation.ReferenceOf, slot, address));
+
+                            LowerLocalInitializer(address, 0, type, variable.Initializer);
                         }
 
-                        var value = LowerExpression(variable.Initializer);
-                        var res = EmitCopy(value);
-                        _variables.Add(variable.Variable, res);
                         return;
                     }
                 case BoundCodeBlockStatement block:
                     {
-                        foreach (var t in block.CodeBlock) LowerNode(t);
+                        LowerStatments(block.CodeBlock);
                         return;
                     }
                 case BoundWhileDeclaration @while:
@@ -99,59 +104,72 @@ namespace Best_language.src.middle
 
                 case BoundSwitchDeclaration @switch:
                     {
-                        string endLabel = NewLabelName("switch_end");
-                        string? defaultStartLabel = null;
+                        var ex = @switch.Expression ?? throw new InvalidOperationException("Missing switch expression");
+                        var selector = LowerExpression(ex);
 
-                        _breaks.Push(endLabel);
+                        var endBlock = NewBlock("switch_end");
+                        string noMatch = endBlock.Label;
 
-                        LowerExpression(@switch.Expression ?? throw new ArgumentException(""));
-
-                        foreach (var @case in @switch.Cases ?? [])
+                        foreach (var @case in @switch.Cases)
                         {
-                            if (@case.Expression is not null)
+                            if (@case.Expression is null)
                             {
-                                IrValue condition = LowerExpression(@case.Expression);
-
-                                Emit(new IrJumpIfTrue(condition, @case.Name));
+                                noMatch = @case.Name;
+                                continue;
                             }
-                            else defaultStartLabel = @case.Name;
+
+                            var caseVal = LowerExpression(@case.Expression);
+                            var matches = NewIrValue(TypeTable.Int32());
+                            Emit(new IrBinary(Operation.EqualsEquals, selector, caseVal, matches));
+
+                            var nextTest = NewBlock("switch_test");
+                            _currentBlock.Terminator = new IrBranch(matches, @case.Name, nextTest.Label);
+
+                            _currentBlock = nextTest;
                         }
 
-                        if (defaultStartLabel is not null) Emit(new IrJump(defaultStartLabel));
-                        else Emit(new IrJump(endLabel));
-
-                        foreach (var st in @switch.CodeBlock ?? []) LowerNode(st);
-
+                        _currentBlock.Terminator = new IrJump(noMatch);
+                        _breaks.Push(endBlock.Label);
+                        LowerStatments(@switch.CodeBlock);
                         _breaks.Pop();
 
-                        Emit(new IrLabel(endLabel));
+                        _currentBlock.Terminator ??= new IrJump(endBlock.Label);
+                        _currentBlock = endBlock;
                         return;
                     }
                 case BoundCaseDeclaration @case:
                     {
-                        Emit(new IrLabel(@case.Name));
+                        var caseBlock = new IrBlock(@case.Name);
+                        _currentFunc.Blocks.Add(caseBlock);
 
-                        foreach (var st in @case.CodeBlock ?? []) LowerNode(st);
+                        _currentBlock.Terminator ??= new IrJump(@case.Name);
+                        _currentBlock = caseBlock;
 
+                        LowerStatments(@case.CodeBlock);
                         return;
                     }
                 case BoundBreakStatement:
-                    Emit(new IrJump(_breaks.Peek()));
-                        return;
+                    _currentBlock.Terminator = new IrJump(_breaks.Peek());
+                    return;
                 case BoundContinueStatement:
-                    Emit(new IrJump(_continues.Peek()));
+                    _currentBlock.Terminator = new IrJump(_continues.Peek());
                     return;
                 case BoundReturnStatement rt:
                     {
-                        IrValue? res = null;
-                        if (rt.Expression is not null) res = LowerExpression(rt.Expression);
-                        Emit(new IrRet(res));
+                        IrValue? res = rt.Expression is null ? null : LowerExpression(rt.Expression);
+                        _currentBlock.Terminator = new IrRet(res);
                         return;
                     }
                 case BoundGotoDeclaration @goto:
-                    Emit(new IrLabel("user_" + @goto.Id)); return;
+                    var target = new IrBlock("user_" + @goto.Id);
+                    _currentFunc.Blocks.Add(target);
+
+                    _currentBlock.Terminator ??= new IrJump("user_" + @goto.Id);
+                    _currentBlock = target;
+                    return;
                 case BoundGotoStatement @goto:
-                    Emit(new IrJump("user_" + @goto.ToId)); return;
+                    _currentBlock.Terminator = new IrJump("user_" + @goto.ToId);
+                    return;
                 case BoundExpressionsStatement exs:
                     {
                         foreach (var ex in exs.Expressions) LowerExpression(ex);
@@ -167,41 +185,52 @@ namespace Best_language.src.middle
         {
             switch (expression)
             {
-                case BoundNumberExpression num:
-                    return EmitConstant(num.Value, num.Type);
-                case BoundDoubleExpression num:
-                    return EmitConstant(num.Value, num.Type);
-                case BoundBoolExpression ex:
-                    return EmitConstant((ulong)(ex.Value ? 1 : 0), ex.Type);
-                case BoundVariableExpression variable when !_variables.ContainsKey(variable.Variable) && _fixups.globalVariables.TryGetValue(variable.Variable.Name, out _):
+                case BoundNumberExpression num: return EmitConstant(num.Value, num.Type);
+                case BoundDoubleExpression num: return EmitConstant(num.Value, num.Type);
+                case BoundBoolExpression ex: return EmitConstant((ulong)(ex.Value ? 1 : 0), ex.Type);
+                case BoundVariableExpression variable when variable.Type is not (ArrayTypeSymbol or StructTypeSymbol or UnionTypeSymbol):
                     {
                         var (address, offset) = LowerAddress(variable);
-                        var res = NewIrValue(variable.Type);
+                        IrValue res = NewIrValue(variable.Type);
 
                         Emit(new IrLoad(res, address, offset));
                         return res;
                     }
-                case BoundVariableExpression variable:
-                    return ResolveVariable(variable.Variable);
+                case BoundVariableExpression variable when variable.Type is (ArrayTypeSymbol or StructTypeSymbol or UnionTypeSymbol): return LowerAddress(variable).address;
                 case BoundBinaryExpression { Op: Operation.And or Operation.Or } binary:
                     {
                         bool isAnd = binary.Op is Operation.And;
-                        var left = LowerExpression(binary.Left);
-                        var result = NewIrValue(binary.Type);
-                        string endLabel = NewLabelName("logical_end");
 
-                        Emit(new IrVariable(result, EmitConstant(isAnd ? 0UL : 1UL, binary.Type)));
+                        IrBlock rightBlock = NewBlock("logical_logical");
+                        IrBlock trueBlock = NewBlock("true_logical");
+                        IrBlock falseBlock = NewBlock("false_logical");
+                        IrBlock mergeBlock = NewBlock("merge_logical");
 
-                        Emit(isAnd ? new IrJumpIfNotTrue(left, endLabel) : new IrJumpIfTrue(left, endLabel));
+                        IrValue left = LowerExpression(binary.Left);
 
-                        var right = LowerExpression(binary.Right);
+                        _currentBlock.Terminator = new IrBranch(left, isAnd ? rightBlock.Label : trueBlock.Label, isAnd ? falseBlock.Label : rightBlock.Label);
+                        _currentBlock = rightBlock;
 
-                        Emit(isAnd ? new IrJumpIfNotTrue(right, endLabel) : new IrJumpIfTrue(right, endLabel));
+                        IrValue right = LowerExpression(binary.Right);
+                        _currentBlock.Terminator = new IrBranch(right, trueBlock.Label, falseBlock.Label);
 
-                        Emit(new IrVariable(result, EmitConstant(isAnd ? 1UL : 0UL, binary.Type)));
+                        _currentBlock = trueBlock;
+                        var one = EmitConstant(1UL, binary.Type);
+                        _currentBlock.Terminator = new IrJump(mergeBlock.Label);
 
-                        Emit(new IrLabel(endLabel));
-                        return result;
+                        _currentBlock = falseBlock;
+                        var zero = EmitConstant(0UL, binary.Type);
+                        _currentBlock.Terminator = new IrJump(mergeBlock.Label);
+
+                        _currentBlock = mergeBlock;
+                        var phi = new IrPhi(NewIrValue(binary.Type));
+
+                        phi.Incoming.Add((trueBlock.Label, one));
+                        phi.Incoming.Add((falseBlock.Label, zero));
+
+                        mergeBlock.Instructions.Add(phi);
+
+                        return phi.Result;
                     }
                 case BoundBinaryExpression binary:
                     {
@@ -215,76 +244,48 @@ namespace Best_language.src.middle
                     }
                 case BoundFuncExpression func:
                     {
-                        List<IrValue> @params = [];
-                        for (int i = 0; i < func.Params.Count; i++)
-                        {
-                            @params.Add(LowerCallArgument(func.Params[i])); 
-                        }
+                        List<IrValue> arguments = [];
+                        foreach (var arg in func.Params) arguments.Add(LowerCallArgument(arg));
 
                         var res = NewIrValue(func.Type);
-
                         var target = LowerExpression(func.Target);
 
-                        Emit(new IrCallPointer(target, @params, res, func.IsVariadic));
-
+                        Emit(new IrCallPointer(target, arguments, res, func.IsVariadic));
                         return res;
                     }
-                case BoundFunctionExpression function:
-                    {
-                        var res = NewIrValue(TypeTable.GetPointer(function.Type));
-                        Emit(new IrLoadFunc(function.FuncType.Name, res, function.IsImport));
-                        return res;
-                    }
+                case BoundFunctionExpression function: return LowerAddress(function).address;
                 case BoundMemberAccessExpression memberAccess:
                     {
+                        if (memberAccess.Type is ArrayTypeSymbol or StructTypeSymbol or UnionTypeSymbol)
+                        {
+                            return LowerExpression(new BoundUnaryExpression(TypeTable.GetPointer(memberAccess.Type), Operation.ReferenceOf, memberAccess));
+                        }
+                        
                         var (address, offset) = LowerAddress(memberAccess);
                         var res = NewIrValue(memberAccess.Type);
 
                         Emit(new IrLoad(res, address, offset));
                         return res;
                     }
-                case BoundAssignmentExpression { Op: Operation op } assignment when assignment.Right.Type is PointerTypeSymbol || assignment.Left.Type is PointerTypeSymbol:
-                    {
-                        bool isRightPointer = assignment.Right.Type is PointerTypeSymbol;
-                        bool isLeftPointer = assignment.Left.Type is PointerTypeSymbol;
-
-                        var (address, offset) = LowerAddress(assignment.Left);
-                        var tmp = EmitCopy(address);
-
-                        var oldVal = NewIrValue(assignment.Left.Type);
-                        Emit(new IrLoad(oldVal, tmp, offset));
-
-                        var type = assignment.Type;
-
-                        var left = ConvertIrValue(oldVal, !isLeftPointer ? TypeTable.Int64() : type);
-                        var right = ConvertIrValue(LowerExpression(assignment.Right), !isRightPointer ? TypeTable.Int64() : type);
-
-                        var res = NewIrValue(type);
-                        Emit(new IrBinary(op, left, right, res));
-
-                        var val = ConvertIrValue(res, assignment.Left.Type);
-                        Emit(new IrStore(tmp, offset, val));
-
-                        return val;
-                    }
                 case BoundAssignmentExpression { Op: Operation op} assignment:
                     {
+                        
                         var (address, offset) = LowerAddress(assignment.Left);
-                        var tmp = EmitCopy(address);
 
                         var oldVal = NewIrValue(assignment.Left.Type);
-                        Emit(new IrLoad(oldVal, tmp, offset));
+                        Emit(new IrLoad(oldVal, address, offset));
 
-                        var type = assignment.Type;
-
+                        var type = assignment.OperationType;
                         var left = ConvertIrValue(oldVal, type);
-                        var right = ConvertIrValue(LowerExpression(assignment.Right), type);
+                        var right = LowerExpression(assignment.Right);
+
+                        if (type is PointerTypeSymbol) right = ConvertIrValue(right, TypeTable.Int64());
 
                         var res = NewIrValue(type);
                         Emit(new IrBinary(op, left, right, res));
 
-                        var val = ConvertIrValue(res, assignment.Left.Type);
-                        Emit(new IrStore(tmp, offset, val));
+                        var val = ConvertIrValue(res, assignment.Type);
+                        Emit(new IrStore(address, offset, val));
 
                         return val;
                     }
@@ -309,21 +310,17 @@ namespace Best_language.src.middle
                 case BoundAssignmentExpression assignment:
                     {
                         var val = LowerExpression(assignment.Right);
+                        var (address, offset) = LowerAddress(assignment.Left);
 
-                        if (assignment.Left is BoundVariableExpression variable && !_fixups.globalVariables.ContainsKey(variable.Variable.Name))
-                        {
-                            Emit(new IrVariable(ResolveVariable(variable.Variable), val));
-                        }
-                        else
-                        {
-                            var (address, offset) = LowerAddress(assignment.Left);
-                            Emit(new IrStore(address, offset, val));
-                        }
-
+                        Emit(new IrStore(address, offset, val));
                         return val;
                     }
                 case BoundArrayAccessExpression arrAccess:
                     {
+                        if (arrAccess.Type is ArrayTypeSymbol or StructTypeSymbol or UnionTypeSymbol)
+                        {
+                            return LowerExpression(new BoundUnaryExpression(TypeTable.GetPointer(arrAccess.Type), Operation.ReferenceOf, arrAccess));
+                        }
                         var (address, offset) = LowerAddress(arrAccess);
                         var res = NewIrValue(arrAccess.Type);
 
@@ -333,29 +330,53 @@ namespace Best_language.src.middle
                 case BoundTernaryExpression ternary:
                     {
                         var condition = LowerExpression(ternary.Expression);
-                        var res = NewIrValue(ternary.Type);
-                        string falseLabel = NewLabelName("ternary_false");
-                        string endLabel = NewLabelName("ternary_end");
 
-                        Emit(new IrJumpIfNotTrue(condition, falseLabel));
+                        IrBlock trueBlock = NewBlock("true_ternary");
+                        IrBlock falseBlock = NewBlock("false_ternary");
+                        IrBlock mergeBlock = NewBlock("merge_ternary"); ;
 
-                        var left = LowerExpression(ternary.Left);
-                        Emit(new IrVariable(res, left));
+                        _currentBlock.Terminator = new IrBranch(condition, trueBlock.Label, falseBlock.Label);
 
-                        Emit(new IrJump(endLabel));
+                        _currentBlock = trueBlock;
+                        var trueVal = LowerArm(ternary.Left);
+                        var trueExit = _currentBlock;
+                        trueExit.Terminator = new IrJump(mergeBlock.Label);
 
-                        Emit(new IrLabel(falseLabel));
-                        var right = LowerExpression(ternary.Right);
-                        Emit(new IrVariable(res, right));
+                        _currentBlock = falseBlock;
+                        var falseVal = LowerArm(ternary.Right);
+                        var falseExit = _currentBlock;
+                        falseExit.Terminator = new IrJump(mergeBlock.Label);
 
-                        Emit(new IrLabel(endLabel));
+                        _currentBlock = mergeBlock;
 
-                        return res;
+                        if (ternary.Type is VoidTypeSymbol) return NewIrValue(ternary.Type);
+
+                        var resType = ternary.Type is StructTypeSymbol or UnionTypeSymbol ? TypeTable.GetPointer(ternary.Type) : ternary.Type;
+
+                        var phi = new IrPhi(NewIrValue(resType));
+                        phi.Incoming.Add((trueExit.Label, trueVal));
+                        phi.Incoming.Add((falseExit.Label, falseVal));
+                        _currentBlock.Instructions.Add(phi);
+
+                        return phi.Result;
+
+                        IrValue LowerArm(BoundExpression arm) => ternary.Type switch
+                        {
+                            StructTypeSymbol type => LowerStruct(arm, type),
+                            UnionTypeSymbol type => LowerUnion(arm, type),
+                            _ => LowerExpression(arm)
+                        };
 
                     }
-                case BoundUnaryExpression { Op: Operation.Dereference, Type: FunctionTypeSymbol} unary:
+                case BoundUnaryExpression { Op: Operation.Dereference} unary:
                     {
-                        return LowerExpression(unary.Right);
+                        var address = LowerExpression(unary.Right);
+
+                        if (unary.Type is FunctionTypeSymbol or ArrayTypeSymbol or UnionTypeSymbol or StructTypeSymbol) return address;
+
+                        var res = NewIrValue(unary.Type);
+                        Emit(new IrLoad(res, address, 0));
+                        return res;
                     }
                 case BoundUnaryExpression { Op: Operation.ReferenceOf} unary:
                     {
@@ -400,6 +421,8 @@ namespace Best_language.src.middle
                 case BoundArrExpression st when st.Type is ArrayTypeSymbol { Type: ArrayTypeSymbol innerType }:
                     {
                         var arr = NewIrValue(st.Type);
+                        Emit(new IrDeclaration(arr, BoundTree.GetTypeAlignment(st.Type)));
+
                         var arrAddress = NewIrValue(TypeTable.GetPointer(st.Type));
                         Emit(new IrUnary(Operation.ReferenceOf, arr, arrAddress));
 
@@ -466,11 +489,9 @@ namespace Best_language.src.middle
                 case BoundVaCopyExpression vaCopy:
                     {
                         var (address, offset) = LowerAddress(vaCopy.Destination);
-                        address = EmitCopy(address);
-
                         var cursor = LowerExpression(vaCopy.Source);
-                        Emit(new IrStore(address, offset, cursor));
 
+                        Emit(new IrStore(address, offset, cursor));
                         return NewIrValue(vaCopy.Type);
                     }
             }
@@ -479,133 +500,140 @@ namespace Best_language.src.middle
 
         private void LowerIf(BoundIfDeclaration @if)
         {
+            var elseIfs = @if.ElseIfs ?? [];
+
+            IrBlock thanBlock = NewBlock("if_than");
+            IrBlock endBlock = NewBlock("if_end");
+            IrBlock elseBlock = @if.Else is null ? endBlock : NewBlock("else");
+            IrBlock nextTestBlock = elseIfs.Count == 0 ? elseBlock : NewBlock("elseif_cond");
+
             IrValue condition = LowerExpression(@if.Expression);
+            _currentBlock.Terminator = new IrBranch(condition, thanBlock.Label, nextTestBlock.Label);
+            _currentBlock = thanBlock;
 
-            List<string> labels = [];
-            for (int i = 0; i < @if.ElseIfs?.Count; i++) labels.Add(NewLabelName("elseIf"));
-            string ifLabel = NewLabelName("if");
-            string endLabel = NewLabelName("if_end");
-            string elseLabel = NewLabelName("else");
+            LowerStatments(@if.Statements);
+            _currentBlock.Terminator ??= new IrJump(endBlock.Label);
 
-            Emit(new IrJumpIfTrue(condition, ifLabel));
-
-            for (int i = 0; i < @if.ElseIfs?.Count; i++) Emit(new IrJumpIfTrue(LowerExpression(@if.ElseIfs[i].Expression), labels[i]));
-
-            if (@if.Else is not null) Emit(new IrJump(elseLabel));
-            else Emit(new IrJump(endLabel));
-
-            //if part
-            Emit(new IrLabel(ifLabel));
-            foreach (var statement in @if.Statements)
-                LowerNode(statement);
-            Emit(new IrJump(endLabel));
-
-            // elseIfs parts
             for (int i = 0; i < @if.ElseIfs?.Count; i++)
             {
-                Emit(new IrLabel(labels[i]));
-                foreach (var statement in @if.ElseIfs[i].CodeBlock)
-                    LowerNode(statement);
-                Emit(new IrJump(endLabel));
-            }
-            // else part
-            if (@if.Else is not null)
-            {
-                Emit(new IrLabel(elseLabel));
-                foreach (var statement in @if.Else.CodeBlock)
-                    LowerNode(statement);
+                var elseif = elseIfs[i];
+                _currentBlock = nextTestBlock;
+
+                IrBlock bodyBlock = NewBlock("elseif_body");
+                nextTestBlock = i + 1 < elseIfs.Count ? NewBlock("elseif_cond") : elseBlock;
+
+                IrValue elseIfCond = LowerExpression(elseif.Expression);
+                _currentBlock.Terminator = new IrBranch(elseIfCond, bodyBlock.Label, nextTestBlock.Label);
+
+                _currentBlock = bodyBlock;
+                LowerStatments(elseif.CodeBlock);
+                _currentBlock.Terminator ??= new IrJump(endBlock.Label);
             }
 
-           Emit(new IrLabel(endLabel));
+            if (@if.Else is { } @else)
+            {
+                _currentBlock = elseBlock;
+                LowerStatments(@else.CodeBlock);
+                _currentBlock.Terminator ??= new IrJump(endBlock.Label);
+            }
+
+            _currentBlock = endBlock;
         }
 
         private void LowerWhile(BoundWhileDeclaration @while)
         {
-            string? doBody = @while.IsDoWhile ? NewLabelName("do_body") : null;
-            string whileLabel = NewLabelName("while");
-            string endLabel = NewLabelName("while_end");
+            IrBlock condBlock = NewBlock("while_cond");
+            IrBlock bodyBlock = NewBlock("while_body");
+            IrBlock endBlock = NewBlock("while_end");
 
-            _continues.Push(whileLabel);
-            _breaks.Push(endLabel);
+            _currentBlock.Terminator = new IrJump(@while.IsDoWhile ? bodyBlock.Label : condBlock.Label);
 
-            if (doBody is not null) Emit(new IrJump(doBody));
-            Emit(new IrLabel(whileLabel));
+            _continues.Push(condBlock.Label);
+            _breaks.Push(endBlock.Label);
 
+            _currentBlock = condBlock;
             IrValue condition = LowerExpression(@while.Expression);
 
-            Emit(new IrJumpIfNotTrue(condition, endLabel));
-            if (doBody is not null) Emit(new IrLabel(doBody));
+            _currentBlock.Terminator = new IrBranch(condition, bodyBlock.Label, endBlock.Label);
 
-            foreach (var statement in @while.CodeBlock)
-                LowerNode(statement);
+            _currentBlock = bodyBlock;
+
+            LowerStatments(@while.CodeBlock);
+
+            _currentBlock.Terminator ??= new IrJump(condBlock.Label);
 
             _continues.Pop();
             _breaks.Pop();
 
-            Emit(new IrJump(whileLabel));
-            Emit(new IrLabel(endLabel));
+            _currentBlock = endBlock;
         }
 
         private void LowerFunc(BoundFuncDeclaration func)
         {
-            Emit(new IrFunc(func.Name, func.Type.VariadicStart));
+            _variables.Clear();
+
+            _currentFunc = new IrFunc(func.Name, func.Type.VariadicStart);
+            _currentProgram.Functions.Add(_currentFunc);
+            _currentBlock = NewBlock("entry");
 
             for (int i = 0; i < func.Params.Count; i++)
             {
                 var param = func.Params[i];
                 var type = param.Variable.Type;
-
                 var irType = PassIndirectly(type) ? TypeTable.GetPointer(type) : type;
 
                 var slot = NewIrValue(irType);
-
-                _variables.Add(param.Variable, slot);
                 Emit(new IrParam(slot, i));
+                _variables.Add(param.Variable, slot);
             }
 
-            foreach (var statement in func.CodeBlock) LowerNode(statement);
+            LowerStatments(func.CodeBlock);
 
-            if (_currentProgram.Instructions[^1] is not IrRet) Emit(new IrRet());
+            _currentBlock.Terminator ??= new IrRet();
         }
-
-        private static bool PassIndirectly(TypeSymbol type) => type switch
-        {
-            StructTypeSymbol st => st.Size is not (1 or 2 or 4 or 8),
-            UnionTypeSymbol ut => ut.Size is  not (1 or 2 or 4 or 8),
-            _ => false,
-        };
 
         private void LowerFor(BoundForDeclaration @for)
         {
             if (@for.Initializer is not null) LowerNode(@for.Initializer);
 
-            string forLabel = NewLabelName("for");
-            string stepForLabel = NewLabelName("step_for");
-            string endLabel = NewLabelName("end");
+            IrBlock condBlock = NewBlock("for_cond");
+            IrBlock bodyBlock = NewBlock("for_body");
+            IrBlock stepBlock = NewBlock("for_step");
+            IrBlock endBlock = NewBlock("for_end");
 
-            _continues.Push(stepForLabel);
-            _breaks.Push(endLabel);
+            _currentBlock.Terminator = new IrJump(condBlock.Label);
 
-            Emit(new IrLabel(forLabel));
-            IrValue condition;
+            _continues.Push(stepBlock.Label);
+            _breaks.Push(endBlock.Label);
 
-            if (@for.Expression is not null) condition = LowerExpression(@for.Expression);
-            else condition = LowerExpression(new BoundBoolExpression(true, TypeTable.Int32()));
+            _currentBlock = condBlock;
+            if (@for.Expression is { } expression)
+            {
+                IrValue condition = LowerExpression(expression);
+                _currentBlock.Terminator = new IrBranch(condition, bodyBlock.Label, endBlock.Label);
+            }
+            else _currentBlock.Terminator = new IrJump(bodyBlock.Label);
 
-            Emit(new IrJumpIfNotTrue(condition, endLabel));
+            _currentBlock = bodyBlock;
 
-            foreach (var statement in @for.Statements)
-                LowerNode(statement);
+            LowerStatments(@for.Statements);
 
-            Emit(new IrLabel(stepForLabel));
+            _currentBlock.Terminator ??= new IrJump(stepBlock.Label);
+            _currentBlock = stepBlock;
 
             foreach (var step in @for.Step ?? []) LowerExpression(step);
+
+            _currentBlock.Terminator ??= new IrJump(condBlock.Label);
 
             _continues.Pop();
             _breaks.Pop();
 
-            Emit(new IrJump(forLabel));
-            Emit(new IrLabel(endLabel));
+            _currentBlock = endBlock;
+        }
+
+        private void LowerStatments(List<BoundStatement> sts)
+        {
+            foreach (var s in sts) LowerNode(s);
         }
     }
 }

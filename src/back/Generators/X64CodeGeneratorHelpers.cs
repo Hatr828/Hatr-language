@@ -2,13 +2,9 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using Best_language.src.middle;
-using Microsoft.Win32;
-using System;
-using System.Collections.Generic;
-using System.Drawing;
 using System.Numerics;
-using System.Text;
 
+#if A
 namespace Best_language.src.back.Generators
 {
     public partial class X64CodeGenerator
@@ -1069,3 +1065,4 @@ namespace Best_language.src.back.Generators
         }
     }
 }
+#endif

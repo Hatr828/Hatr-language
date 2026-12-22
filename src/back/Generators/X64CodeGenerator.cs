@@ -1,17 +1,8 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using Best_language.src.middle;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Win32;
-using System.Drawing;
-using System.Net;
-using System.Net.WebSockets;
-using System.Numerics;
-using System.Numerics.Colors;
-using System.Reflection.Emit;
-using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
 
+#if A
 namespace Best_language.src.back.Generators
 {
     public partial class X64CodeGenerator(IrProgram irProgram)
@@ -37,7 +28,7 @@ namespace Best_language.src.back.Generators
         {
             _idx = 0;
             _instructions = [];
-            _irInstructions = _irProgram.Instructions;
+            _irInstructions = _irProgram.Functions;
             _fixups = fixups;
 
             foreach (var (_, global) in _fixups.globalVariables) ResolveGlobalVariable(global);
@@ -793,3 +784,4 @@ namespace Best_language.src.back.Generators
         }
     }
 }
+#endif

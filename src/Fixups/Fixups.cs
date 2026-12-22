@@ -15,6 +15,7 @@ namespace Best_language.src
 
         // Ir
         public List<(IrGlobal source, int slotOffset, string targetSymbol, int offset, DataFixupKind kind)> dataAddressFixups = [];
+        public Dictionary<string, string> ImportGags { get; } = new();
         public Dictionary<string, IrGlobal> globalVariables = [];
 
         // CodeGen

@@ -207,9 +207,12 @@ namespace Best_language.src.middle
                         var res = new BoundSwitchDeclaration();
                         _switches.Push(res);
 
-                        res.Expression =  BindExpression(@switch.Expression);
+                        res.Expression = BindExpression(@switch.Expression);
 
                         if (res.Expression.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
+
+                        if (res.Expression.Type is BoolTypeSymbol || res.Expression.Type is IntegerTypeSymbol integer && (int)integer.Size < 4)
+                            res.Expression = BindConversion(res.Expression, TypeTable.Int32());
 
                         _scopes.AddScope();
 
@@ -228,17 +231,15 @@ namespace Best_language.src.middle
                         var @switch = _switches.Peek();
                         var name = GetNameCase();
 
-                        if (@case.Expression is not null)
-                            caseEx = BindExpression(@case.Expression, true);
+                        if (@case.Expression is not null) caseEx = BindExpression(@case.Expression, true);
+
+                        if(caseEx is not null) caseEx = BindConversion(caseEx, @switch.Expression!  .Type);
 
                         if (caseEx is not null && caseEx.Type is not IntegerTypeSymbol and not BoolTypeSymbol) throw new ArgumentException("Expected integer");
 
-                        if (caseEx is not null)
-                            caseEx = new BoundBinaryExpression(TypeTable.Int32(), Operation.EqualsEquals, @switch.Expression!, caseEx);
+                        res = new BoundCaseDeclaration(caseEx, name, isDefault: caseEx is null);
 
-                        res = new BoundCaseDeclaration(caseEx, name, true);
-
-                        _scopes.AddScope(); // unwonted behavior here
+                        _scopes.AddScope();
                         foreach (var st in @case.CodeBlock) res.CodeBlock.Add(BindStatement(st));
                         _scopes.RemoveScope();
 
@@ -585,7 +586,19 @@ namespace Best_language.src.middle
 
                         if (assignment.Op is Operation op)
                         {
-                            return new BoundAssignmentExpression(left, BindExpression(assignment.Right), GetOperationFromCompoundOperation(op));
+                            var binaryOp = GetOperationFromCompoundOperation(op);
+                            var r = BindExpression(assignment.Right);
+
+                            if (left.Type is ArrayTypeSymbol || r.Type is PointerTypeSymbol or ArrayTypeSymbol) throw new ArgumentException("Invalid operands for compound assignment");
+
+                            var l = left.Type is BoolTypeSymbol ? BindConversion(left, TypeTable.Int32()) : left;
+                            if (r.Type is BoolTypeSymbol) r = BindConversion(r, TypeTable.Int32());
+
+                            var key = (binaryOp, l.Type.GetType(), r.Type.GetType());
+                            if (!_binaryRules.TryGetValue(key, out var rule)) throw new ArgumentException("Invalid operands");
+
+                            var operation = BindByRule(rule, binaryOp, l, r);
+                            return new BoundAssignmentExpression(left, operation.Right, binaryOp, operation.Type);
                         }
 
                         BoundExpression right = BindExpression(assignment.Right, targetType: left.Type);
@@ -648,17 +661,22 @@ namespace Best_language.src.middle
                             left = left.Type is not ArrayTypeSymbol arr1 ? left : BindConversion(left, TypeTable.GetPointer(arr1.Type));
                             right = right.Type is not ArrayTypeSymbol arr2 ? right : BindConversion(right, TypeTable.GetPointer(arr2.Type));
                         }
-                        else if (left.Type is not PointerTypeSymbol && right.Type is not PointerTypeSymbol)
+
+                        TypeSymbol type = (left.Type, right.Type) switch
                         {
-                            var type = GetCommonArithmeticType(left.Type, right.Type);
-                            left = BindConversion(left, type);
-                            right = BindConversion(right, type);
-                        }
-                        else
-                        {
-                            left = left.Type is PointerTypeSymbol ? left : BindConversion(left, right.Type);
-                            right = right.Type is PointerTypeSymbol ? right : BindConversion(right, left.Type);
-                        }
+                            (PointerTypeSymbol pointer, IntegerTypeSymbol) => pointer,
+                            (IntegerTypeSymbol, PointerTypeSymbol pointer) => pointer,
+                            (PointerTypeSymbol { ElementType: VoidTypeSymbol } pointer, PointerTypeSymbol { ElementType: not FunctionTypeSymbol }) => pointer,
+                            (PointerTypeSymbol { ElementType: not FunctionTypeSymbol }, PointerTypeSymbol { ElementType: VoidTypeSymbol } pointer) => pointer,
+
+                            (PointerTypeSymbol or StructTypeSymbol or UnionTypeSymbol or VoidTypeSymbol, _) when left.Type == right.Type => left.Type,
+                            (IntegerTypeSymbol or BoolTypeSymbol or FloatTypeSymbol, IntegerTypeSymbol or BoolTypeSymbol or FloatTypeSymbol) => GetCommonArithmeticType(left.Type, right.Type),
+
+                            _ => throw new ArgumentException("Incompatible operands in ?:")
+                        };
+
+                        left = BindConversion(left, type);
+                        right = BindConversion(right, type);
 
                         return new BoundTernaryExpression(ex, left, right);
                     }
