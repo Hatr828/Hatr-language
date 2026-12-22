@@ -1,5 +1,6 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
+using Microsoft.Extensions.Caching.Memory;
 using Attribute = Best_language.src.front.Attribute;
 
 namespace Best_language.src.middle
@@ -13,6 +14,7 @@ namespace Best_language.src.middle
         private Dictionary<string, FunctionTypeSymbol> _prototypes = [];
         private Fixups _fixups = new();
         private int _labelId;
+        private VariableSymbol? _lastNamedParam;
 
         public (BoundProgram, Fixups) BindProgram(ProgramNode mainNode)
         {
@@ -26,6 +28,7 @@ namespace Best_language.src.middle
             List<BoundStatement> statements = [];
 
             _scopes.AddScope();
+            AddPrelude(statements);
             foreach (AstNode node in mainNode.Nodes)
             {
                 statements.Add(BindStatement(node));
@@ -34,6 +37,14 @@ namespace Best_language.src.middle
 
             return (new BoundProgram(statements), _fixups);
         }
+
+        private void AddPrelude(List<BoundStatement> statements)
+        {
+            var type = new FunctionTypeSymbol(TypeTable.Void(), "__builtin_unreachable", default, default);
+            _scopes.TryAddFunction("__builtin_unreachable", type);
+            statements.Add(new BoundFuncDeclaration(type, "__builtin_unreachable", [], []));
+        }
+
         private void PreProcessAst(List<AstNode> nodes)
         {
             foreach (AstNode node in nodes)
@@ -95,6 +106,18 @@ namespace Best_language.src.middle
         {
             switch (node)
             {
+                case AsmStatement asm:
+                    {
+                        List<BoundAsmBinding> bindings = [];
+
+                        foreach (var binding in asm.Bindings)
+                        {
+                            var val = BindExpression(binding.Val);
+                            bindings.Add(new(binding.Constraint, val, binding.FizedReg));
+                        }
+
+                        return new BoundAsmStatement(asm.Instructions, bindings, asm.Cobbers, asm.IsVolatile);
+                    }
                 case VariableDeclarations variables when _scopes.GetAmountOfScopes() == 1:
                     {
                         foreach (var variable in variables.Variables) BindStatement(variable);
@@ -113,8 +136,9 @@ namespace Best_language.src.middle
                         var type = ResolveType(declaration.Type);
                         var globals = _fixups.globalVariables_BoundTree;
 
-                        var variable = new VariableSymbol(declaration.Name, type);
-                        AddVariableToScope(variable, _scopes.GetAmountOfScopes() != 1);
+                        var isLocal = _scopes.GetAmountOfScopes() != 1;
+                        var variable = AddVariableToScope(new(declaration.Name, isLocal ? type : type.Copy()), isLocal);
+                        type = variable.Type;
 
                         if (declaration.Initializer is not null)
                         {
@@ -227,8 +251,7 @@ namespace Best_language.src.middle
 
                 case ElseIfDeclaration elseIf:
                     {
-                        var If = new BoundElseIfDeclaration(new 
-                            BoundConversionExpression(BindExpression(elseIf.Expression), TypeTable.Int32()));
+                        var If = new BoundElseIfDeclaration(new BoundConversionExpression(BindExpression(elseIf.Expression), TypeTable.Int32()));
                         _scopes.AddScope();
                         foreach (var statement in elseIf.CodeBlock) If.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -236,8 +259,7 @@ namespace Best_language.src.middle
                     }
                 case WhileDeclaration @while:
                     {
-                        var res = new BoundWhileDeclaration(new 
-                            BoundConversionExpression(BindExpression(@while.Expression), TypeTable.Int32()));
+                        var res = new BoundWhileDeclaration(new BoundConversionExpression(BindExpression(@while.Expression), TypeTable.Int32()), @while.IsDoWhile);
                         _scopes.AddScope();
                         foreach (var statement in @while.CodeBlock) res.CodeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -248,7 +270,7 @@ namespace Best_language.src.middle
                         ResolveType(func.Type);
                         if (_prototypes.TryGetValue(func.Type.Name, out var prev)) func.Type.Attribute += prev.Attribute;
 
-                        _prototypes.Add(func.Type.Name, func.Type);
+                        _prototypes.TryAdd(func.Type.Name, func.Type);
 
                         if (_scopes.TryGetFunction(func.Type.Name, out var def)) def.Attribute += func.Type.Attribute;
                         return new BoundEmptyStatement();
@@ -282,6 +304,9 @@ namespace Best_language.src.middle
                             var tmp = (BoundVariableDeclaration)BindStatement(param);
                             @params.Add(tmp);
                         }
+
+                        _lastNamedParam = wasVariadic ? @params[^1].Variable : null;
+                        func.Type.VariadicStart = wasVariadic ? @params.Count : null;
 
                         foreach (var statement in func.CodeBlock) codeBlock.Add(BindStatement(statement));
                         _scopes.RemoveScope();
@@ -436,6 +461,52 @@ namespace Best_language.src.middle
 
                         else throw new ArgumentException("Expected array or pointer");
                     }
+                case VaArgExpression vaArg:
+                    {
+                        if (constantOnly) throw new ArgumentException("Expected constants only");
+
+                        var ap = BindExpression(vaArg.List);
+                        var type = ResolveType(vaArg.ArgType);
+
+                        if (ap.Type != TypeTable.GetPointer(TypeTable.Char()) || !CanAssign(ap)) throw new ArgumentException("invalid first param in va_arg");
+
+                        return new BoundVaArgExpression(ap, type);
+                    }
+                case FuncExpression { Target: VariableExpression { Name: "__builtin_va_end" } } func:
+                    {
+                        if (constantOnly || func.Params.Count != 1) throw new ArgumentException("va_end expects va_list arg");
+
+                        var ap = BindExpression(func.Params[0]);
+
+                        if (ap.Type != TypeTable.GetPointer(TypeTable.Char()) || !CanAssign(ap)) throw new ArgumentException("invalid first param in va_end");
+
+                        return new BoundVaEndExpression(ap);
+                    }
+                case FuncExpression { Target: VariableExpression { Name: "__builtin_va_start"} } func:
+                    {
+                        if (constantOnly || _lastNamedParam is null || func.Params.Count is not (2 or 1)) throw new ArgumentException("va_start requires two arguments");
+
+                        var ap = BindExpression(func.Params[0]);
+
+                        if (ap.Type != TypeTable.GetPointer(TypeTable.Char()) || !CanAssign(ap)) throw new ArgumentException("invalid first param in va_start");
+
+                        if (func.Params.Count == 2 && (func.Params[1] is not VariableExpression ex || !_scopes.TryGetVariable(ex.Name, out var param) || !ReferenceEquals(param, _lastNamedParam)))
+                            throw new ArgumentException("va_start requires last named param");
+
+                        int fixedCount = _currentFunction.ParamsTypes.FindIndex(t => t is VariadicTypeSymbol);
+                        return new BoundVaStartExpression(ap, fixedCount);
+                    }
+                case FuncExpression { Target: VariableExpression { Name: "__builtin_va_copy" } } func:
+                    {
+                        if (constantOnly || _lastNamedParam is null || func.Params.Count != 2) throw new ArgumentException("va_copy requires two arguments");
+
+                        var des = BindExpression(func.Params[0]);
+                        var source = BindExpression(func.Params[1]);
+
+                        if (des.Type != TypeTable.GetPointer(TypeTable.Char()) || !CanAssign(des)) throw new ArgumentException("invalid first param in va_copy");
+
+                        return new BoundVaCopyExpression(des, source);
+                    }
                 case FuncExpression func:
                     {
                         if (constantOnly) throw new ArgumentException("Expected constants only");
@@ -454,7 +525,6 @@ namespace Best_language.src.middle
                         int fixedCount = variadicIndex >= 0 ? variadicIndex : type.ParamsTypes.Count;
 
                         if (variadicIndex >= 0 && variadicIndex != type.ParamsTypes.Count - 1) throw new ArgumentException("Variadic should be last");
-                        if (func.Params.Count < fixedCount || (variadicIndex < 0 && func.Params.Count > fixedCount)) throw new ArgumentException("Wrong number of params");
 
                         for (int i = 0; i < func.Params.Count; i++)
                         {
@@ -474,7 +544,7 @@ namespace Best_language.src.middle
                         }
 
                         AttributeDiagnostic(type.Attribute);
-                        return new BoundFuncExpression(target, @params, type);
+                        return new BoundFuncExpression(target, @params, type, variadicIndex != -1);
                     }
                 case VariableExpression variable:
                     {
@@ -490,7 +560,7 @@ namespace Best_language.src.middle
                             AttributeDiagnostic(type.Attribute);
                             return new BoundFunctionExpression(type);
                         }
-                        else if (_fixups.dlls.ContainsKey(variable.Name) && _prototypes.TryGetValue(variable.Name, out var type2))
+                        else if (Fixups.dlls.ContainsKey(variable.Name) && _prototypes.TryGetValue(variable.Name, out var type2))
                         {
                             _fixups.imports.Add(variable.Name);
                             return new BoundFunctionExpression(type2, true);
@@ -498,7 +568,11 @@ namespace Best_language.src.middle
                         else if (_prototypes.TryGetValue(variable.Name, out var prototype))
                         {
                             AttributeDiagnostic(prototype.Attribute);
-                            return new BoundFunctionExpression(prototype);
+
+                            bool isImport = Fixups.dlls.ContainsKey(prototype.LinkName);
+                            if (isImport) _fixups.imports.Add(prototype.LinkName);
+
+                            return new BoundFunctionExpression(prototype, isImport);
                         }
 
                         throw new ArgumentException("Unknown function or variable");
@@ -526,8 +600,10 @@ namespace Best_language.src.middle
 
                         int InitCount = arr.Right.Count;
 
+                        bool isString = false;
                         if (arr.IsString is { } && targetType is not ArrayTypeSymbol)
                         {
+                            isString = true;
                             targetType = new ArrayTypeSymbol(arr.Right.Count, arr.IsString, default, default);
                         }
 
@@ -555,7 +631,7 @@ namespace Best_language.src.middle
                             var val = BindExpression(arr.Right[i], targetType: type);
                             expressions.Add(BindConversion(val, type));
                         }
-                        return new BoundArrExpression(expressions, targetType, count);
+                        return new BoundArrExpression(expressions, targetType, count, isString);
                     } 
                 case BoolExpression ex:
                     {

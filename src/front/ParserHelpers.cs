@@ -3,6 +3,8 @@
 using static Best_language.src.front.TypeSymbolFlags;
 using static Best_language.src.front.TokenKind;
 using static Best_language.src.front.Operation;
+using System.Text;
+using Best_language.src.back.Instructions;
 
 namespace Best_language.src.front
 {
@@ -413,6 +415,75 @@ namespace Best_language.src.front
                 return hash.ToHashCode();
             }
 
+        }
+
+        private Statement ParseAsm()
+        {
+            Requires(TokenKind.Asm);
+            bool isVolatile = Consume(TokenKind.Volatile);
+            Requires(RightParen);
+
+            var asm = new StringBuilder(Requires(true, TokenKind.String));
+
+            while (Consume(TokenKind.String)) asm.Append(_tokens[_idx - 1].val);
+
+            List<AsmBinding> bindings = [];
+            List<string> clobbers = [];
+            bool extended = Consume(Colon);
+
+            if (extended)
+            {
+                ReadBindings(true, bindings);
+
+                if (Consume(Colon))
+                {
+                    ReadBindings(false, bindings);
+
+                    if (Consume(Colon) && !CheckKind(LeftParen))
+                    {
+                        do
+                        {
+                            clobbers.Add(Requires(true, TokenKind.String));
+                        } while (Consume(TokenKind.Comma));
+                    }
+                }
+            }
+
+            Requires(LeftParen, SemiColon);
+
+            var instructions = new AsmParser(asm.ToString(), extended, bindings).Parse();
+
+            return new AsmStatement(instructions, bindings, clobbers, isVolatile);
+        }
+
+        private void ReadBindings(bool isOutput, List<AsmBinding> bindings)
+        {
+            if (CheckKind(Colon) || CheckKind(LeftParen)) return;
+
+            do
+            {
+                string? name = null;
+                if (Consume(RightBracket))
+                {
+                    name = Requires(true, Indent);
+                    Requires(LeftBracket);
+                }
+
+                string constraint = Requires(true, TokenKind.String);
+                var kind = (isOutput, constraint) switch
+                {
+                    (true, "+r") => AsmConstraint.ReadWrite,
+                    (true, "=r") => AsmConstraint.Write,
+                    (false, "r" or "c") => AsmConstraint.Read,
+                    _ => throw new ArgumentException($"Unsupported constraint: {constraint}")
+                };
+
+                Requires(RightParen);
+                var val = GetExpression();
+                Requires(LeftParen);
+
+                bindings.Add(new(name, kind, val, constraint is "c" ? X64Register.rcx : null));
+            } while (Consume(Comma));
         }
 
         private Attribute ParseAttribute()

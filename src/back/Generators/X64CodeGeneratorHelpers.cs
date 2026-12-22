@@ -1,4 +1,5 @@
-﻿using Best_language.src.back.Instructions;
+﻿using Best_language.src.back.Encoders;
+using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using Best_language.src.middle;
 using Microsoft.Win32;
@@ -756,6 +757,110 @@ namespace Best_language.src.back.Generators
                 throw new InvalidOperationException($"Unknown IR value: {value}");
         }
 
+        private static readonly X64Register[][] AsmRegisters = [
+
+        ];
+
+
+        private void GenInlineAsm(IrInlineAsm asm)
+        {
+            uint freeRegs = 0xF07; // OR of (1u << x) for x in { 0, 1, 2, 8, 9, 10, 11}
+
+            foreach (var binding in asm.Bindings)
+            {
+                if (binding.FixedReg is not X64Register @fixed) continue;
+
+                uint bit = 1u << X64Encoder.GetRegisterCode(@fixed);
+                freeRegs &= ~bit;
+            }
+
+            var regs = new X64Register[asm.Bindings.Length];
+
+            for (int i = 0; i < asm.Bindings.Length; i++)
+            {
+                var binding = asm.Bindings[i];
+                var val = binding.input ?? binding.output ?? throw new ArgumentException("");
+
+                int code;
+                if (binding.FixedReg is X64Register @fixed) code = X64Encoder.GetRegisterCode(@fixed);
+                else
+                {
+                    if (freeRegs is 0) throw new ArgumentException("Too many inline asm register operands");
+
+                    code = BitOperations.TrailingZeroCount(freeRegs);
+                    freeRegs &= ~(1u << code);
+                }
+
+                regs[i] = (X64Register)((int)GetRegisterSame(GetX64Size(val.Type)) + code);
+            }
+
+            for (int i = 0; i < asm.Bindings.Length; i++)
+            {
+                if (asm.Bindings[i].input is IrValue input) LoadValue(input, regs[i]);
+            }
+
+            foreach (var instruction in asm.Instructions) EmitAsmInstruction(instruction, regs);
+
+            for (int i = 0; i < asm.Bindings.Length; i++)
+            {
+                if (asm.Bindings[i].output is not IrValue output) continue;
+
+                var (slot, size) = GetOrCreateSlot(output);
+
+                Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, size), X64Operand.Reg(regs[i])));
+            }
+        }
+
+        private void EmitAsmInstruction(AsmTemplate template, X64Register[] regs)
+        {
+            var opcode = template.Opcode;
+            var reqSize = template.Size;
+            var operands = new X64Operand[template.Operands.Length];
+
+            for (int i = 0; i < operands.Length; i++)
+            {
+                var operand = template.Operands[operands.Length - 1 - i];
+
+                if (operand.Register is { } reg)
+                {
+                    operands[i] = X64Operand.Reg(ResolveReg(reg));
+                }
+                else if (operand.Address is { } address)
+                {
+                    var baseReg = ResolveReg(address.Base);
+                    operands[i] = X64Operand.Mem(baseReg, address.Displacement, reqSize);
+                }
+                else
+                {
+                    operands[i] = operand.Value;
+                }
+            }
+
+            var instruction = new X64Instruction(opcode, operands);
+
+            if (opcode is X64Opcode.label)
+            {
+                Emit(instruction);
+                return;
+            }
+
+            var (form, size) = X64Encoder.FindForm(instruction, reqSize) ?? throw new ArgumentException("No matching encoding for asm");
+
+            for (int i = 0; i < operands.Length; i++)
+            {
+                if (operands[i] is not { Kind: X64ValueKind.Memory, Size: X64Size.none }) continue;
+
+                var memSize = form.Operands[i].Size;
+                if (memSize is X64Size.operand) memSize = (X64Size)size;
+
+                operands[i] = operands[i] with { Size = memSize };
+            }
+
+            Emit(instruction);
+
+            X64Register ResolveReg(AsmRegister reg) => reg.Binding is int idx ? regs[idx] : reg.Register;
+        }
+
         private void ResolveGlobalVariable(IrGlobal global)
         {
             int offset = AlignUp(_fixups.globalData.Count, GetTypeAlignment(global.Type));
@@ -896,10 +1001,10 @@ namespace Best_language.src.back.Generators
 
         private static X64Register GetFloatParamRegister(int idx) => idx switch
         {
-            1 => X64Register.xmm0,
-            2 => X64Register.xmm1,
-            3 => X64Register.xmm2,
-            4 => X64Register.xmm3,
+            0 => X64Register.xmm0,
+            1 => X64Register.xmm1,
+            2 => X64Register.xmm2,
+            3 => X64Register.xmm3,
             _ => throw new ArgumentException("Expected _idx < 4"),
         };
 

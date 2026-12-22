@@ -48,6 +48,9 @@ namespace Best_language.src.back.Generators
             {
                 switch (_irInstructions[_idx++])
                 {
+                    case IrInlineAsm asm:
+                        GenInlineAsm(asm);
+                        break;
                     case IrBinary binary:
                         {
                             bool isFloat = binary.Right.Type is FloatTypeSymbol;
@@ -133,16 +136,30 @@ namespace Best_language.src.back.Generators
 
                             Emit(new(X64Opcode.push, X64Operand.Reg(X64Register.rbp)));
 
-                            Emit(new(X64Opcode.mov,
-                                X64Operand.Reg(X64Register.rbp),
-                                X64Operand.Reg(X64Register.rsp)));
+                            Emit(new(X64Opcode.mov, X64Operand.Reg(X64Register.rbp), X64Operand.Reg(X64Register.rsp)));
 
 
                             _stackFixup = _instructions.Count;
 
-                            Emit(new(X64Opcode.sub,
-                                X64Operand.Reg(X64Register.rsp),
-                                X64Operand.Imm(X64Size.dword, 0)));
+                            Emit(new(X64Opcode.sub, X64Operand.Reg(X64Register.rsp), X64Operand.Imm(X64Size.dword, 0)));
+
+                            if (func.VariadicStart is int fisrt)
+                            {
+                                for (int i = fisrt; i < 4; i++)
+                                {
+                                    Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, 16 + 8 * i, X64Size.qword), X64Operand.Reg(GetIntegerParamRegister(i, X64Size.qword))));
+                                }
+                            }
+
+                            break;
+                        }
+                    case IrVaStart vaStart:
+                        {
+                            var (slot, _) = GetOrCreateSlot(vaStart.Result);
+                            int offset = 16 + 8 * vaStart.FixedCount;
+
+                            Emit(new(X64Opcode.lea, X64Operand.Reg(X64Register.rax), X64Operand.Mem(X64Register.rbp, offset, X64Size.qword)));
+                            Emit(new(X64Opcode.mov, X64Operand.Mem(X64Register.rbp, -slot, X64Size.qword), X64Operand.Reg(X64Register.rax)));
 
                             break;
                         }
@@ -150,6 +167,7 @@ namespace Best_language.src.back.Generators
                         {
                             List<IrValue> @params = _irInstructions[_idx - 1] is IrCall irCall ? irCall.Params : _irInstructions[_idx - 1] is IrCallPointer p ? p.Params : throw new ArgumentException("");
                             IrValue res = _irInstructions[_idx - 1] is IrCall irCall2 ? irCall2.Res : _irInstructions[_idx - 1] is IrCallPointer p2 ? p2.Res : throw new ArgumentException("");
+                            bool isVariadic = _irInstructions[_idx - 1] is IrCall { IsVariadic: true } or IrCallPointer { IsVariadic: true };
 
                             int count = @params.Count;
                             int stackSize = AlignUp(32 + Math.Max(0, count - 4) * 8, 16);
@@ -177,9 +195,25 @@ namespace Best_language.src.back.Generators
                             for (int i = 0; i < Math.Min(count, 4); i++)
                             {
                                 var arg = @params[i];
-                                var reg = arg.Type is FloatTypeSymbol ? GetFloatParamRegister(i) : GetIntegerParamRegister(i, GetX64Size(arg.Type));
+                                var size = GetX64Size(arg.Type);
 
-                                LoadValue(arg, reg);
+                                if (arg.Type is FloatTypeSymbol)
+                                {
+                                    var xmm = GetFloatParamRegister(i);
+                                    LoadValue(arg, xmm);
+
+                                    if (isVariadic)
+                                    {
+                                        var reg = GetIntegerParamRegister(i, size);
+                                        var opcode = size is X64Size.dword ? X64Opcode.movd : X64Opcode.movq;
+
+                                        Emit(new(opcode, X64Operand.Reg(reg), X64Operand.Reg(xmm)));
+                                    }
+                                }
+                                else
+                                {
+                                    LoadValue(arg, GetIntegerParamRegister(i, size));
+                                }
                             }
 
                             if (_irInstructions[_idx - 1] is IrCall call)
@@ -229,9 +263,7 @@ namespace Best_language.src.back.Generators
 
                                 left = GetRegisterSame(size);
 
-                                Emit(new(X64Opcode.mov,
-                                    X64Operand.Reg(left),
-                                    X64Operand.Mem(X64Register.rbp, offset, size)));
+                                Emit(new(X64Opcode.mov, X64Operand.Reg(left), X64Operand.Mem(X64Register.rbp, offset, size)));
                             }
                             Emit(new(X64Opcode.mov,
                                 X64Operand.Mem(X64Register.rbp, -slot, size),

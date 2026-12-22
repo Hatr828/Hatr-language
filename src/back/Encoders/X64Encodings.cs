@@ -60,13 +60,26 @@ namespace Best_language.src.back.Encoders
 
             return res;
         }
+
+        public static (X64Form form, int size)? FindForm(X64Instruction instruction, X64Size reqSize = X64Size.none)
+        {
+            foreach (var form in X64InstructionTable.GetForms(instruction.Opcode))
+            {
+                if (!TryMatch(form, instruction.Operands, out int size) && ((int)reqSize == size || reqSize is X64Size.none)) continue;
+
+                return (form, size);
+            }
+
+            return null;
+        }
+
         public void EncodeLabel(X64Operand operand)
         {
             string name = operand.Name!;
 
             _fixups.labels[name] = _code.Count;
         }
-        public bool TryMatch(X64Form form, X64Operand[] operands, out int size)
+        public static bool TryMatch(X64Form form, X64Operand[] operands, out int size)
         {
             size = 0;
 
@@ -316,7 +329,7 @@ namespace Best_language.src.back.Encoders
 
             if (importFixup is { } idFixup && idFixup.isDll)
             {
-                if (!_fixups.dlls.TryGetValue(idFixup.Name, out var dll)) throw new ArgumentException($"unknown import: {idFixup.Name}");
+                if (!Fixups.dlls.TryGetValue(idFixup.Name, out var dll)) throw new ArgumentException($"unknown import: {idFixup.Name}");
 
                 _fixups.importFixups.Add(new(start + idFixup.Offset, dll, idFixup.Name));
             }
@@ -361,7 +374,7 @@ namespace Best_language.src.back.Encoders
         }
         public void EncodeImportCall(X64Operand operand)
         {
-            if (!_fixups.dlls.TryGetValue(operand.Name!, out var dll)) throw new ArgumentException($"unknown import: {operand.Name!}");
+            if (!Fixups.dlls.TryGetValue(operand.Name!, out var dll)) throw new ArgumentException($"unknown import: {operand.Name!}");
 
             _code.Add(0xFF);
             _code.Add(0x15);
@@ -379,7 +392,7 @@ namespace Best_language.src.back.Encoders
             }
             throw new InvalidOperationException($"Missing operand with role: {role}");
         }
-        private int GetSize(X64Size size, int operandSize) => size switch
+        private static int GetSize(X64Size size, int operandSize) => size switch
         {
             X64Size.none => 0,
             X64Size.@byte => 1,
@@ -394,7 +407,7 @@ namespace Best_language.src.back.Encoders
 
             _ => throw new ArgumentOutOfRangeException(nameof(size))
         };
-        private bool FitsImmediate(long value, int size, bool signed) => size switch
+        private static bool FitsImmediate(long value, int size, bool signed) => size switch
         {
             1 => signed ? value >= sbyte.MinValue && value <= sbyte.MaxValue : value >= sbyte.MinValue && value <= byte.MaxValue,
             2 => signed ? value >= short.MinValue && value <= short.MaxValue : value >= short.MinValue && value <= ushort.MaxValue,
@@ -411,7 +424,7 @@ namespace Best_language.src.back.Encoders
 
             bytes.AddRange(buffer[..size]);
         }
-        private byte GetRegisterCode(X64Register reg) => reg switch
+        public static byte GetRegisterCode(X64Register reg) => reg switch
         {
             X64Register.rax or X64Register.eax or X64Register.ax or X64Register.al => 0,
             X64Register.rcx or X64Register.ecx or X64Register.cx or X64Register.cl => 1,

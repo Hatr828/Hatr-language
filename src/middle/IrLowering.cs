@@ -49,6 +49,9 @@ namespace Best_language.src.middle
         {
             switch (node)
             {
+                case BoundAsmStatement asm:
+                    LowerAsm(asm);
+                    return;
                 case BoundVariablesDeclaration variables:
                     foreach (var variable in variables.Variables) LowerNode(variable);
                     return;
@@ -222,7 +225,7 @@ namespace Best_language.src.middle
 
                         var target = LowerExpression(func.Target);
 
-                        Emit(new IrCallPointer(target, @params, res));
+                        Emit(new IrCallPointer(target, @params, res, func.IsVariadic));
 
                         return res;
                     }
@@ -436,6 +439,40 @@ namespace Best_language.src.middle
 
                         return left;
                     }
+                case BoundVaStartExpression vaStart:
+                    {
+                        var (address, offset) = LowerAddress(vaStart.List);
+                        var firstArg = NewIrValue(vaStart.List.Type);
+
+                        Emit(new IrVaStart(firstArg, vaStart.FixedCount));
+                        Emit(new IrStore(address, offset, firstArg));
+
+                        return NewIrValue(vaStart.Type);
+                    }
+                case BoundVaEndExpression ex:
+                    {
+                        _ = LowerAddress(ex.List);
+                        return NewIrValue(ex.Type);
+                    }
+                case BoundVaArgExpression { Type: StructTypeSymbol type } vaArg: return LowerStruct(vaArg, type);
+                case BoundVaArgExpression { Type: UnionTypeSymbol type } vaArg: return LowerUnion(vaArg, type);
+                case BoundVaArgExpression vaArg:
+                    {
+                        var (address, offset) = LowerAddress(vaArg);
+                        var res = NewIrValue(vaArg.Type);
+                        Emit(new IrLoad(res, address, offset));
+                        return res;
+                    }
+                case BoundVaCopyExpression vaCopy:
+                    {
+                        var (address, offset) = LowerAddress(vaCopy.Destination);
+                        address = EmitCopy(address);
+
+                        var cursor = LowerExpression(vaCopy.Source);
+                        Emit(new IrStore(address, offset, cursor));
+
+                        return NewIrValue(vaCopy.Type);
+                    }
             }
             throw new Exception("Cannot lower: " + expression.GetType());
         }
@@ -484,17 +521,20 @@ namespace Best_language.src.middle
 
         private void LowerWhile(BoundWhileDeclaration @while)
         {
+            string? doBody = @while.IsDoWhile ? NewLabelName("do_body") : null;
             string whileLabel = NewLabelName("while");
             string endLabel = NewLabelName("while_end");
 
             _continues.Push(whileLabel);
             _breaks.Push(endLabel);
 
+            if (doBody is not null) Emit(new IrJump(doBody));
             Emit(new IrLabel(whileLabel));
 
             IrValue condition = LowerExpression(@while.Expression);
 
             Emit(new IrJumpIfNotTrue(condition, endLabel));
+            if (doBody is not null) Emit(new IrLabel(doBody));
 
             foreach (var statement in @while.CodeBlock)
                 LowerNode(statement);
@@ -508,7 +548,7 @@ namespace Best_language.src.middle
 
         private void LowerFunc(BoundFuncDeclaration func)
         {
-            Emit(new IrFunc(func.Name));
+            Emit(new IrFunc(func.Name, func.Type.VariadicStart));
 
             for (int i = 0; i < func.Params.Count; i++)
             {

@@ -1,6 +1,7 @@
 using Best_language.src.optimizations;
 using System.Data;
 using System.Globalization;
+using System.Text;
 
 namespace Best_language.src.front
 {
@@ -48,6 +49,7 @@ namespace Best_language.src.front
             {
                 switch (_tokens[_idx].kind)
                 {
+                    case TokenKind.Asm: return ParseAsm();
                     case TokenKind.Extension:
                         {
                             _idx++;
@@ -429,6 +431,18 @@ namespace Best_language.src.front
                         else left = ParseNumber();
                         break;
                     }
+                case TokenKind.Indent when _tokens[_idx].val is "__builtin_va_arg" && CheckKind(TokenKind.Indent, TokenKind.RightParen):
+                    {
+                        _idx += 2;
+                        var list = GetExpression();
+                        Requires(TokenKind.Comma);
+
+                        var (type, _) = GetTypeSymbol();
+                        Requires(TokenKind.LeftParen);
+
+                        left = new VaArgExpression(list, type!);
+                        break;
+                    }
                 case TokenKind.Indent:
                     {
                         string name = _tokens[_idx++].val!;
@@ -622,7 +636,10 @@ namespace Best_language.src.front
 
         private Statement ParseSymbol(TypeSymbol type, bool isDeclaration, Attribute attribute)
         {
-            if (CheckKindContinuous([TokenKind.Multiply, TokenKind.RightParen], TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, attribute);
+            if (Consume(TokenKind.Cdecl)) attribute += new Attribute(AttributeFlags.Cdecl);
+            if (CheckKindContinuous([TokenKind.Multiply, TokenKind.RightParen, TokenKind.Cdecl], TokenKind.Indent, TokenKind.RightParen)) return ParseFunction(type, attribute);
+
+            if (type is StructTypeSymbol or UnionTypeSymbol) isDeclaration |= CheckKind(TokenKind.SemiColon);
 
             var st = ParseVariables(type, attribute: attribute);
 
@@ -847,6 +864,7 @@ namespace Best_language.src.front
                 while (true)
                 {
                     if (CheckKind(TokenKind.Attribute)) attribute += ParseAttribute();
+                    else if (Consume(TokenKind.Cdecl)) attribute += new Attribute(AttributeFlags.Cdecl);
                     else if (Consume(TokenKind.Const))
                     {
                         if ((flags & TypeSymbolFlags.Const) is not 0) throw new ArgumentException($"Duplicate qualifer const");
@@ -946,7 +964,22 @@ namespace Best_language.src.front
             if (name is null || type is not FunctionTypeSymbol funcType || @params is null) throw new ArgumentException("Expected function declaration");
 
             funcType.Attribute += attribute;
+
             if (CheckKind(TokenKind.Attribute)) funcType.Attribute += ParseAttribute();
+
+            if (Consume(TokenKind.Asm))
+            {
+                Requires(TokenKind.RightParen);
+
+                var t = new StringBuilder(Requires(true, TokenKind.String));
+                while (Consume(TokenKind.String)) t.Append(_tokens[_idx - 1].val);
+
+                Requires(TokenKind.LeftParen);
+
+                if (CheckKind(TokenKind.Attribute)) funcType.Attribute += ParseAttribute();
+
+                funcType.AsmName = t.ToString();
+            }
 
             if (Consume(TokenKind.SemiColon)) return new FuncPrototypeDeclaration(funcType, @params);
             if (Consume(TokenKind.Comma))

@@ -123,7 +123,7 @@ namespace Best_language.src.front
             ["__inline"] = TokenKind.Inline,
             ["__inline__"] = TokenKind.Inline,
 
-            ["extension"] = TokenKind.Extension,
+            ["__extension__"] = TokenKind.Extension,
 
             ["const"] = TokenKind.Const,
             ["__const"] = TokenKind.Const,
@@ -147,8 +147,10 @@ namespace Best_language.src.front
             ["char"] = TokenKind.Char,
             ["short"] = TokenKind.Short,
             ["bool"] = TokenKind.Bool,
+            ["_Bool"] = TokenKind.Bool,
 
             ["signed"] = TokenKind.Signed,
+            ["__signed__"] = TokenKind.Signed,
             ["unsigned"] = TokenKind.UnSigned,
 
             ["if"] = TokenKind.If,

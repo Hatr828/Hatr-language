@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Runtime.CompilerServices;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Best_language.src.front
 {
@@ -26,10 +27,14 @@ namespace Best_language.src.front
                 (VoidTypeSymbol x, VoidTypeSymbol y) => true,
                 (UndefineTypeSymbol x, UndefineTypeSymbol y) => x.Name == y.Name,
                 (VariadicTypeSymbol x, VariadicTypeSymbol y) => true,
+                (BoolTypeSymbol x, BoolTypeSymbol y) => true,
 
                 (PointerTypeSymbol x, PointerTypeSymbol y) => x.ElementType == y.ElementType,
                 (ArrayTypeSymbol x, ArrayTypeSymbol y) => x.Type == y.Type,
                 (FunctionTypeSymbol x, FunctionTypeSymbol y) => x.ReturnType == y.ReturnType && x.ParamsTypes.SequenceEqual(y.ParamsTypes),
+
+                (StructTypeSymbol x, StructTypeSymbol y) => x.TypeId == y.TypeId,
+                (UnionTypeSymbol x, UnionTypeSymbol y) => x.TypeId == y.TypeId,
 
                 _ => false,
             };
@@ -46,6 +51,9 @@ namespace Best_language.src.front
                 FunctionTypeSymbol x => HashCode.Combine(x.ReturnType, x.ParamsTypes.Count),
 
                 BoolTypeSymbol or VoidTypeSymbol or VariadicTypeSymbol => 0,
+
+                StructTypeSymbol x => x.TypeId.GetHashCode(),
+                UnionTypeSymbol x => x.TypeId.GetHashCode(),
 
                 _ => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this),
             };
@@ -103,21 +111,41 @@ namespace Best_language.src.front
     }
     public class UnionTypeSymbol(string? name, int size, int alignment, int pack, Attribute attribute, TypeSymbolFlags flags, List<FieldType> fields) : TypeSymbol(name!, attribute, flags)
     {
-        public List<FieldType> Fields { get; } = fields;
-        public int Size { get; set; } = size;
+        public List<FieldType> Fields { get; set; } = fields;
+        private readonly StrongBox<(int Size, int Alignment)> _layout = new((size, alignment));
+        public int Size
+        {
+            get => _layout.Value.Size;
+            set => _layout.Value.Size = value;
+        }
+        public int Alignment
+        {
+            get => _layout.Value.Alignment;
+            set => _layout.Value.Alignment = value;
+        }
         public int AlignmentPack { get; set; } = pack;
-        public int Alignment { get; set; } = alignment;
 
+        public Guid TypeId { get; } = Guid.NewGuid();
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
     public class VariadicTypeSymbol() : TypeSymbol("variadic", default, default);
     public class StructTypeSymbol(string? name, int size, int alignment, int pack, Attribute attribute, TypeSymbolFlags flags, List<FieldType> fields) : TypeSymbol(name!, attribute, flags)
     {
-        public List<FieldType> Fields { get; } = fields;
-        public int Size { get; set; } = size;
+        public List<FieldType> Fields { get; set; } = fields;
+        private readonly StrongBox<(int Size, int Alignment)> _layout = new((size, alignment));
+        public int Size
+        {
+            get => _layout.Value.Size;
+            set => _layout.Value.Size = value;
+        }
+        public int Alignment
+        {
+            get => _layout.Value.Alignment;
+            set => _layout.Value.Alignment = value;
+        }
         public int AlignmentPack { get; set; } = pack;
-        public int Alignment { get; set; } = alignment;
 
+        public Guid TypeId { get; } = Guid.NewGuid();
         public override string ToString() => $"{GetType().Name} ({Name ?? "No name"})";
     }
     public class FieldType(TypeSymbol type, string name) : TypeSymbol("field", default, default)
@@ -135,11 +163,15 @@ namespace Best_language.src.front
 
         public override string ToString() => $"{GetType().Name} ({Type})";
     }
-    public class FunctionTypeSymbol(TypeSymbol returnType, string name, Attribute attribute, TypeSymbolFlags flags, List<TypeSymbol>? paramsTypes = null) : TypeSymbol("function", attribute, flags)
+    public class FunctionTypeSymbol(TypeSymbol returnType, string name, Attribute attribute, TypeSymbolFlags flags, List<TypeSymbol>? paramsTypes = null, int? variadicStart = null) : TypeSymbol("function", attribute, flags)
     {
         public new string Name { get; } = name;
         public TypeSymbol ReturnType { get; set; } = returnType;
         public List<TypeSymbol> ParamsTypes { get; } = paramsTypes ?? [];
+        public int? VariadicStart { get; set; } = variadicStart;
+
+        public string? AsmName { get; set; } = null;
+        public string LinkName => AsmName ?? Name;
     }
 
     public enum TypeSize
@@ -190,6 +222,7 @@ namespace Best_language.src.front
             ArrayTypeSymbol arr => GetTypeSize(arr.Type) * arr.Size,
             StructTypeSymbol st => st.Size != -1 ? st.Size : throw new ArgumentException(""),
             UnionTypeSymbol union => union.Size != -1 ? union.Size : throw new ArgumentException(""),
+            BoolTypeSymbol => 1,
 
             _ => throw new NotImplementedException()
         };

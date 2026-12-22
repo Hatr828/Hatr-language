@@ -1,3 +1,4 @@
+using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using System.Drawing;
 using System.Xml.Linq;
@@ -28,9 +29,10 @@ namespace Best_language.src.middle
         public IrValue Address { get; } = address;
         public override string ToString() => $"{GetType().Name}: {Address} ({Name})";
     }
-    public class IrFunc(string name) : IrInstruction
+    public class IrFunc(string name, int? variadicStart) : IrInstruction
     {
         public string Name { get; } = name;
+        public int? VariadicStart { get; } = variadicStart;
         public override string ToString() => $"{GetType().Name}: {Name}";
     }
     public class IrLoadFunc(string name, IrValue left, bool isImport) : IrInstruction
@@ -154,20 +156,22 @@ namespace Best_language.src.middle
 
         public override string ToString() => $"{GetType().Name}: {Left} ({Idx})";
     }
-    public class IrCall(string name, List<IrValue> @params, IrValue res) : IrInstruction
+    public class IrCall(string name, List<IrValue> @params, IrValue res, bool isVariadic) : IrInstruction
     {
         public string Name { get; } = name;
         public List<IrValue> Params { get; } = @params;
         public IrValue Res { get; } = res;
+        public bool IsVariadic { get; } = isVariadic;
 
         public override string ToString() => $"{GetType().Name}: {Name}, {string.Join(", ", Params)} ({Res})";
     }
 
-    public class IrCallPointer(IrValue target, List<IrValue> @params, IrValue res) : IrInstruction
+    public class IrCallPointer(IrValue target, List<IrValue> @params, IrValue res, bool isVariadic) : IrInstruction
     {
         public IrValue Target { get; } = target;
         public List<IrValue> Params { get; } = @params;
         public IrValue Res { get; } = res;
+        public bool IsVariadic { get; } = isVariadic;
 
         public override string ToString() => $"{GetType().Name}: {Target}, {string.Join(", ", Params)} ({Res})";
     }
@@ -208,6 +212,21 @@ namespace Best_language.src.middle
         public override string ToString() => $"{GetType().Name}: {Left} (_offset: {Offset}), {Right}";
 
     }
+    public class IrVaStart(IrValue res, int fixedCount) : IrInstruction
+    {
+        public IrValue Result { get; } = res;
+        public int FixedCount { get; } = fixedCount;
+    }
+
+    public record struct IrAsmBinding(IrValue? input, IrValue? output, X64Register? FixedReg = null);
+    public class IrInlineAsm(List<AsmTemplate> instructions, IrAsmBinding[] bindings, List<string> cobbers, bool isVolotile) : IrInstruction
+    {
+        public List<AsmTemplate> Instructions { get; } = instructions;
+        public IrAsmBinding[] Bindings { get; } = bindings;
+        public List<string> Cobbers { get; } = cobbers;
+        public bool IsVolatile { get; } = isVolotile;
+    }
+
     public class IrProgram : IrInstruction
     {
         public List<IrInstruction> Instructions { get; } = [];

@@ -1,3 +1,4 @@
+using Best_language.src.back.Instructions;
 using Best_language.src.front;
 using Attribute = Best_language.src.front.Attribute;
 
@@ -170,10 +171,12 @@ namespace Best_language.src.middle
         public double Value { get; } = value;
         public override string PrintName => $"{GetType().Name}: {Value}";
     }
-    public class BoundArrExpression(List<BoundExpression> right, TypeSymbol type, int count) : BoundExpression(type)
+    public class BoundArrExpression(List<BoundExpression> right, TypeSymbol type, int count, bool isString) : BoundExpression(type)
     {
         public List<BoundExpression> Right { get; } = right;
         public int Count { get; } = count;
+        public bool IsString { get; } = isString;
+
         public override IEnumerable<BoundNode> Children => Right;
     }
     public class BoundConversionExpression(BoundExpression expression, TypeSymbol targetType) : BoundExpression(targetType)
@@ -247,18 +250,51 @@ namespace Best_language.src.middle
     {
         public FunctionTypeSymbol Type { get; } = type;
         public string Name { get; } = name;
+
         public List<BoundStatement> CodeBlock { get; } = codeBlock;
         public List<BoundVariableDeclaration> Params { get; } = @params;
 
         public override IEnumerable<BoundNode> Children => Params.Concat<BoundNode>(CodeBlock);
     }
-    public class BoundFuncExpression(BoundExpression target, List<BoundExpression> @params, FunctionTypeSymbol type) : BoundExpression(type.ReturnType)
+    public class BoundFuncExpression(BoundExpression target, List<BoundExpression> @params, FunctionTypeSymbol type, bool isVariadic) : BoundExpression(type.ReturnType)
     {
         public BoundExpression Target { get; } = target;
         public List<BoundExpression> Params { get; } = @params;
+        public bool IsVariadic { get; } = isVariadic;
 
         public override IEnumerable<BoundNode> Children => Params;
 
+    }
+    public class BoundVaStartExpression(BoundExpression list, int fixedCount) : BoundExpression(TypeTable.Void())
+    {
+        public BoundExpression List { get; } = list;
+        public int FixedCount { get; } = fixedCount;
+    }
+    public class BoundVaEndExpression(BoundExpression list) : BoundExpression(TypeTable.Void())
+    {
+        public BoundExpression List { get; } = list;
+    }
+    public class BoundVaArgExpression(BoundExpression list, TypeSymbol argType) : BoundExpression(argType)
+    {
+        public BoundExpression List { get; } = list;
+
+        public override IEnumerable<BoundNode> Children => [List];
+    }
+    public class BoundVaCopyExpression(BoundExpression destination, BoundExpression source) : BoundExpression(TypeTable.Void())
+    {
+        public BoundExpression Destination { get; } = destination;
+        public BoundExpression Source { get; } = source;
+    }
+
+    public record struct BoundAsmBinding(AsmConstraint Constraint, BoundExpression Val, X64Register? FizedReg = null);
+    public class BoundAsmStatement(List<AsmTemplate> instructions, List<BoundAsmBinding> bindings, List<string> cobbers, bool isVolotile) : BoundStatement
+    {
+        public List<AsmTemplate> Instructions { get; } = instructions;
+        public List<BoundAsmBinding> Bindings { get; } = bindings;
+        public List<string> Cobbers { get; } = cobbers;
+        public bool IsVolatile { get; } = isVolotile;
+
+        public override IEnumerable<BoundNode> Children => Bindings.Select(x => x.Val);
     }
 
     public class VariableSymbol(string name, TypeSymbol type)
@@ -344,6 +380,7 @@ namespace Best_language.src.middle
             val = null!;
             return false;
         }
+        public bool TryGetCurrentStruct(string name, out StructTypeSymbol val) => _userStructs[^1].TryGetValue(name, out val!);
         public IEnumerable<StructTypeSymbol> TryGetStructEnumerator(string name)
         {
             for (int i = 1; i <= _userStructs.Count; i++)
@@ -366,6 +403,7 @@ namespace Best_language.src.middle
             val = null!;
             return false;
         }
+        public bool TryGetCurrentUnion(string name, out UnionTypeSymbol val) => _userUnions[^1].TryGetValue(name, out val!);
         public IEnumerable<UnionTypeSymbol> TryGetUnionEnumerator(string name)
         {
             for (int i = 1; i <= _userUnions.Count; i++)

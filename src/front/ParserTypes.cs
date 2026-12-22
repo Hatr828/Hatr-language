@@ -1,3 +1,6 @@
+using Best_language.src.back.Instructions;
+using System.Linq.Expressions;
+
 namespace Best_language.src.front
 {
     public closed class AstNode
@@ -266,6 +269,34 @@ namespace Best_language.src.front
             }
         }
     }
+
+    public class VaArgExpression(Expression list, TypeSymbol type) : Expression
+    {
+        public Expression List { get; } = list;
+        public TypeSymbol ArgType { get; } = type;
+
+        public override IEnumerable<AstNode> Children => [List];
+    }
+
+    #region Inline Asm
+    public enum AsmConstraint { Read, Write, ReadWrite }
+    public record struct AsmRegister(X64Register Register, int? Binding = null);
+    public record struct AsmAddress(int Displacement, AsmRegister Base, AsmRegister? Idx, int Scale);
+    public record struct AsmOperand(X64Operand Value = default, AsmRegister? Register = null, AsmAddress? Address = null);
+    public record struct AsmTemplate(X64Opcode Opcode, X64Size Size, AsmOperand[] Operands);
+    public record struct AsmMnemonic(X64Opcode Opcode, string Suffixes = "");
+
+    public record struct AsmBinding(string? Name, AsmConstraint Constraint, Expression Val, X64Register? FizedReg = null);
+    public class AsmStatement(List<AsmTemplate> instructions, List<AsmBinding> bindings, List<string> cobbers, bool isVolotile) : Statement
+    {
+        public List<AsmTemplate> Instructions { get; } = instructions;
+        public List<AsmBinding> Bindings { get; } = bindings;
+        public List<string> Cobbers { get; } = cobbers;
+        public bool IsVolatile { get; } = isVolotile;
+
+        public override IEnumerable<AstNode> Children => Bindings.Select(x => x.Val);
+    }
+    #endregion
 
     public class ParserScopes
     {

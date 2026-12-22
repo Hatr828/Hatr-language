@@ -173,6 +173,13 @@ namespace Best_language.src.middle
                         return (res, 0);
                     }
 
+                case BoundArrExpression { IsString: true} arr:
+                    {
+                        var (name, offset, _) = LowerGLobalAddress(arr);
+                        var address = NewIrValue(TypeTable.GetPointer(arr.Type));
+                        Emit(new IrGlobalAddress(address, name));
+                        return (address, offset);
+                    }
                 case BoundArrExpression arr:
                     {
                         var res = LowerExpression(arr);
@@ -215,6 +222,28 @@ namespace Best_language.src.middle
 
                         Emit(new IrIndexedAddress(elAddress, baseAddress, idx, sizeOf));
                         return (elAddress, baseOffset);
+                    }
+                case BoundVaArgExpression vaArg:
+                    {
+                        var (listAddress, listOffset) = LowerAddress(vaArg.List);
+
+                        var current = NewIrValue(vaArg.List.Type);
+                        Emit(new IrLoad(current, listAddress, listOffset));
+
+                        var next = NewIrValue(current.Type);
+                        var one = EmitConstant(1Ul, TypeTable.Int64());
+
+                        Emit(new IrIndexedAddress(next, current, one, 8));
+                        Emit(new IrStore(listAddress, listOffset, next));
+
+                        if (PassIndirectly(vaArg.Type))
+                        {
+                            var argAddress = NewIrValue(TypeTable.GetPointer(vaArg.Type));
+                            Emit(new IrLoad(argAddress, current, 0));
+                            return (argAddress, 0);
+                        }
+
+                        return (current, 0);
                     }
 
                 default: throw new InvalidOperationException($"Cannot take address of {expression}");
@@ -272,6 +301,10 @@ namespace Best_language.src.middle
                         if (arrayAccess.Idx is not BoundNumberExpression idx) throw new ArgumentException("Index in [] should be constant.");
 
                         return (name, baseOffset + (int)idx.Value * TypeTable.GetTypeSize(arrayAccess.Type), kind)!;
+                    }
+                case BoundVariableExpression variable:
+                    {
+                        return (variable.Variable.Name, 0, DataFixupKind.Data);
                     }
 
                 default: throw new InvalidOperationException($"Cannot lower {expression}");
@@ -455,6 +488,44 @@ namespace Best_language.src.middle
             }
 
             throw new NotSupportedException("");
+        }
+
+        private void LowerAsm(BoundAsmStatement asm)
+        {
+            var bindings = new IrAsmBinding[asm.Bindings.Count];
+            List<IrStore> stores = [];
+
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                var binding = asm.Bindings[i];
+
+                if (binding.Constraint is AsmConstraint.Read)
+                {
+                    var inputVal = EmitCopy(LowerExpression(binding.Val));
+                    bindings[i] = new(inputVal, null, binding.FizedReg);
+                    continue;
+                }
+
+                var (address, offset) = LowerAddress(binding.Val);
+                address = EmitCopy(address);
+
+                var output = NewIrValue(binding.Val.Type);
+                IrValue? input = null;
+
+                if (binding.Constraint is AsmConstraint.ReadWrite)
+                {
+                    var old = NewIrValue(binding.Val.Type);
+                    Emit(new IrLoad(old, address, offset));
+                    input = old;
+                }
+
+                bindings[i] = new(input, output);
+                stores.Add(new IrStore(address, offset, output));
+            }
+
+            Emit(new IrInlineAsm(asm.Instructions, bindings, asm.Cobbers, asm.IsVolatile));
+
+            foreach (var i in stores) Emit(i);
         }
     }
 }

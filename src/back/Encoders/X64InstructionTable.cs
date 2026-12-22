@@ -1928,6 +1928,18 @@ namespace Best_language.src.back.Encoders
                 ]
             });
 
+
+            Add(new X64Form { Kind = X64Opcode.nop, Opcode = 0x90, SizeMode = X64OperandSizeMode.None });
+
+            Add(new X64Form
+            {
+                Kind = X64Opcode.@int,
+                Opcode = 0xCD,
+                SizeMode = X64OperandSizeMode.None,
+                Operands =
+                [ new() { Kind = X64OperandKind.Immediate, Role = X64OperandRole.Immediate, Size = X64Size.@byte } ]
+            });
+
             // adc r/m64, r64
             Add(new X64Form
             {

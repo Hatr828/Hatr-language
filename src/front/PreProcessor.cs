@@ -67,6 +67,7 @@ namespace Best_language.src.front
             _definitions.Add("__GNUC__PATCHLEVEL__", new Macro(null, [new(TokenKind.Number, "1", default)]));
 
             _definitions.Add("__SIZEOF_INT128__", new Macro(null, [new(TokenKind.Number, "16", default)]));
+            _definitions.Add("__UINTPTR_TYPE__", new Macro(null, [new(TokenKind.UnSigned, default), new(TokenKind.Long, default), new(TokenKind.Long, default)]));
         }
 
         private void PreProcessCore()

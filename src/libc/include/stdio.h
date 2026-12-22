@@ -3,6 +3,8 @@
  * This file is part of the mingw-w64 runtime package.
  * No warranty is given; refer to the file DISCLAIMER.PD within this package.
  */
+#define _CRT_INTERNAL_LOCAL_PRINTF_OPTIONS 0x24ULL
+#define _CRT_INTERNAL_LOCAL_SCANF_OPTIONS  0x02ULL
 #ifndef _INC_STDIO
 #define _INC_STDIO
 

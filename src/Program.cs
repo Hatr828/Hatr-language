@@ -10,8 +10,10 @@ using System.Diagnostics;
 
 namespace Best_language.src
 {
-    internal class Program
+    class Program
     {
+        public static string baseCodePath = "";
+
         static void Main(string[] args)
         {
 
@@ -33,13 +35,18 @@ int main() {
     printf(""Hello, World!\n"");
     return 0;
 }
-
 ";
+                baseCodePath = AppContext.BaseDirectory;
+
+                string tmpPath = "C:\\Users\\hatr6\\Downloads\\puredoom-sdl3-flat.c";
+                code = GetCodeFromFile(tmpPath);
+                baseCodePath = Path.GetDirectoryName(tmpPath)!;
 #endif
             }
             else
             {
                 path = args[0];
+                baseCodePath = Path.GetDirectoryName(Path.GetFullPath(path))!;
                 code = GetCodeFromFile(path);
             }
 
@@ -171,7 +178,7 @@ int main() {
 
                 RunProcess("nasm", "-O1 -f win64 program.asm -o program.obj");
 
-                RunProcess("x86_64-w64-mingw32-clang", "-nostartfiles program.obj -Wl,-e,start -lkernel32 -o program.exe");
+                RunProcess("x86_64-w64-mingw32-clang", "-nostartfiles program.obj -Wl,-e,start -L. -lkernel32 -lSDL3 -lwinmm -o program.exe");
 
                 RunProcess(Path.GetFullPath(exePath), "");
             }
@@ -209,7 +216,7 @@ int main() {
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
 
-            if (!process.WaitForExit(10000))
+            if (!process.WaitForExit(100000))
             {
                 process.Kill(entireProcessTree: true);
                 process.WaitForExit();

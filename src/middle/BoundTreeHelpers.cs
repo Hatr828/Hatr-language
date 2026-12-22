@@ -161,6 +161,11 @@ namespace Best_language.src.middle
             [(Operation.MinusMinusLeft, typeof(IntegerTypeSymbol))] = UnaryRule.Arithmetic,
             [(Operation.MinusMinusRight, typeof(IntegerTypeSymbol))] = UnaryRule.Arithmetic,
 
+            [(Operation.PlusPlusLeft, typeof(BoolTypeSymbol))] = UnaryRule.Arithmetic,
+            [(Operation.PlusPlusRight, typeof(BoolTypeSymbol))] = UnaryRule.Arithmetic,
+            [(Operation.MinusMinusLeft, typeof(BoolTypeSymbol))] = UnaryRule.Arithmetic,
+            [(Operation.MinusMinusRight, typeof(BoolTypeSymbol))] = UnaryRule.Arithmetic,
+
             [(Operation.PlusPlusLeft, typeof(FloatTypeSymbol))] = UnaryRule.Arithmetic,
             [(Operation.PlusPlusRight, typeof(FloatTypeSymbol))] = UnaryRule.Arithmetic,
             [(Operation.MinusMinusLeft, typeof(FloatTypeSymbol))] = UnaryRule.Arithmetic,
@@ -173,14 +178,18 @@ namespace Best_language.src.middle
 
             [(Operation.Plus, typeof(IntegerTypeSymbol))] = UnaryRule.PlusOrMinus,
             [(Operation.Minus, typeof(IntegerTypeSymbol))] = UnaryRule.PlusOrMinus,
+            [(Operation.Plus, typeof(BoolTypeSymbol))] = UnaryRule.PlusOrMinus,
+            [(Operation.Minus, typeof(BoolTypeSymbol))] = UnaryRule.PlusOrMinus,
             [(Operation.Plus, typeof(FloatTypeSymbol))] = UnaryRule.PlusOrMinus,
             [(Operation.Minus, typeof(FloatTypeSymbol))] = UnaryRule.PlusOrMinus,
 
             [(Operation.BitNot, typeof(IntegerTypeSymbol))] = UnaryRule.Arithmetic,
+            [(Operation.BitNot, typeof(BoolTypeSymbol))] = UnaryRule.Arithmetic,
 
             [(Operation.Not, typeof(FloatTypeSymbol))] = UnaryRule.Logical,
             [(Operation.Not, typeof(PointerTypeSymbol))] = UnaryRule.Logical,
             [(Operation.Not, typeof(IntegerTypeSymbol))] = UnaryRule.Logical,
+            [(Operation.Not, typeof(BoolTypeSymbol))] = UnaryRule.Logical,
 
             [(Operation.ReferenceOf, typeof(IntegerTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(PointerTypeSymbol))] = UnaryRule.ReferenceOf,
@@ -190,6 +199,7 @@ namespace Best_language.src.middle
             [(Operation.ReferenceOf, typeof(ArrayTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(UnionTypeSymbol))] = UnaryRule.ReferenceOf,
             [(Operation.ReferenceOf, typeof(FunctionTypeSymbol))] = UnaryRule.ReferenceOf,
+            [(Operation.ReferenceOf, typeof(BoolTypeSymbol))] = UnaryRule.ReferenceOf,
 
             [(Operation.Dereference, typeof(PointerTypeSymbol))] = UnaryRule.Dereference,
             [(Operation.Dereference, typeof(ArrayTypeSymbol))] = UnaryRule.Dereference,
@@ -385,9 +395,19 @@ namespace Best_language.src.middle
             _gotoLabels.Add(name, (_labelId++, attribute));
         }
         
-        private void AddVariableToScope(VariableSymbol var, bool throwException = true)
+        private VariableSymbol AddVariableToScope(VariableSymbol var, bool isLocal)
         {
-            if (!_scopes.TryAddVariable(var) && throwException) throw new ArgumentException($"Variable {var.Name} already exist");
+            if (_scopes.TryAddVariable(var)) return var;
+
+            if (isLocal || !_scopes.TryGetVariable(var.Name, out var prev)) throw new ArgumentException("Varible already exist");
+
+            if (prev.Type is ArrayTypeSymbol { Size: -1 } prevArr && var.Type is ArrayTypeSymbol { Size: >= 0 } varArr)
+            {
+                prevArr.Size = varArr.Size;
+            }
+
+            prev.Type.Attribute += var.Type.Attribute;
+            return prev;
         }
 
         private static Operation GetOperationFromCompoundOperation(Operation op) => op switch
@@ -447,37 +467,27 @@ namespace Best_language.src.middle
             {
                 if (isTypeDeclaration)
                 {
+                    if (!_scopes.TryGetCurrentStruct(@struct.Name, out var prev))
+                    {
+                        prev = @struct;
+                        _scopes.TryAddStruct(prev);
+                    }
+                    else
+                    {
+                        if (@struct.Fields.Count == 0) return prev;
+                        if (prev.Fields.Count != 0) throw new ArgumentException("Struct with same name already exist");
+
+                        prev.Fields.AddRange(@struct.Fields);
+                        prev.AlignmentPack = @struct.AlignmentPack;
+                    }
                     if (@struct.Fields.Count > 0)
                     {
-                        bool exists = false;
-
-                        if (_scopes.TryGetStruct(@struct.Name, out var @struct1))
-                        {
-                            if (@struct1 is not null)
-                            {
-                                exists = true;
-                                if (@struct1.Fields.Count != 0)
-                                {
-                                    if (!_scopes.TryAddStruct(@struct)) throw new ArgumentException("Struct with same name already exist");
-                                    exists = false;
-                                }
-                            }
-                        }
-                        else _scopes.TryAddStruct(@struct);
-
                         foreach (var item in @struct.Fields) item.Type = ResolveType(item.Type, item);
 
-                        var size = GetSizeForStruct(@struct.Fields, @struct.AlignmentPack, out int alignment);
-                        @struct.Size = size;
-                        @struct.Alignment = alignment;
-
-                        if (exists) _scopes.UpdateStruct(@struct);
-
-                        return ForUse(@struct);
+                        prev.Size = GetSizeForStruct(@struct.Fields, @struct.AlignmentPack, out int alignment);
+                        prev.Alignment = alignment;
                     }
-                    if (_scopes.TryAddStruct(@struct)) return @struct;
-
-                    else throw new ArgumentException($"union with name: {@struct.Name} already exist");
+                    return prev;
                 }
 
                 if (_scopes.TryGetStruct(@struct.Name, out var structType)) return ForUse(structType);
@@ -507,35 +517,27 @@ namespace Best_language.src.middle
             {
                 if (isTypeDeclaration)
                 {
-                    bool exists = false;
+                    if (!_scopes.TryGetCurrentUnion(union.Name, out var prev))
+                    {
+                        prev = union;
+                        _scopes.TryAddUnion(prev);
+                    }
+                    else
+                    {
+                        if (union.Fields.Count == 0) return prev;
+                        if (prev.Fields.Count != 0) throw new ArgumentException("Struct with same name already exist");
 
+                        prev.Fields.AddRange(union.Fields);
+                        prev.AlignmentPack = union.AlignmentPack;
+                    }
                     if (union.Fields.Count > 0)
                     {
-                        if (_scopes.TryGetUnion(union.Name, out var union1))
-                        {
-                            if (union1 is not null)
-                            {
-                                exists = true;
-                                if (union1.Fields.Count != 0)
-                                {
-                                    if (!_scopes.TryAddUnion(union)) throw new ArgumentException("Struct with same name already exist");
-                                    exists = false;
-                                }
-                            }
-                        }
-                        else _scopes.TryAddUnion(union);
-
                         foreach (var item in union.Fields) item.Type = ResolveType(item.Type, item);
 
-                        var size = GetSizeForUnion(union.Fields, union.AlignmentPack, out int alignment);
-                        union.Size = size;
-                        union.Alignment = alignment;
-
-                        if (exists) _scopes.UpdateUnion(union);
-
-                        return ForUse(union);
+                        prev.Size = GetSizeForUnion(union.Fields, union.AlignmentPack, out int alignment);
+                        prev.Alignment = alignment;
                     }
-                    if (_scopes.TryAddUnion(union)) return union;
+                    return prev;
                 }
 
                 if (_scopes.TryGetUnion(union.Name, out var unionType)) return ForUse(unionType);
@@ -679,6 +681,7 @@ namespace Best_language.src.middle
             ArrayTypeSymbol arr => GetTypeAlignment(arr.Type),
             StructTypeSymbol st => st.Alignment,
             UnionTypeSymbol union => union.Alignment,
+            BoolTypeSymbol => 1,
 
             _ => throw new NotImplementedException()
         };
@@ -687,6 +690,7 @@ namespace Best_language.src.middle
         {
             if ((attribute.Flags & AttributeFlags.Deprecated) != 0) Console.WriteLine("warning: " + attribute.DeprecatedStr!);
             if ((attribute.Flags & AttributeFlags.Warning) != 0)  Console.WriteLine("warning: " + attribute.WarningStr!);
+            if ((attribute.Flags & AttributeFlags.Format) != 0) CheckFormat(attribute.FormatAttribute ?? default, func);
         }
 
         private void CheckFormat(FormatAttribute format, BoundFuncExpression? func)

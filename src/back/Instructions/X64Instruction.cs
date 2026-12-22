@@ -2,7 +2,7 @@
 {
     public enum X64Register : byte
     {
-        rax, rcx, rdx, rbx, rbs, rsp, rbp, rsi, rdi,
+        rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi,
         r8, r9, r10, r11, r12, r13, r14, r15,
 
         eax, ecx, edx, ebx, esp, ebp, esi, edi,
@@ -20,11 +20,11 @@
     public enum X64Opcode : short
     {
         // 0 operands
-        cqo, cdq, cwd, cbw, 
+        cqo, cdq, cwd, cbw, nop,
         ret,
         // 1 operands
         push, pop,
-        not, neg,
+        not, neg, @int,
         idiv, div,
         jnz, jz, jmp,
         call, 
@@ -62,6 +62,9 @@
         cvttss2si, cvttsd2si,
         xorps, xorpd,
         movd, movq,
+
+        je = jz,
+        jne = jnz,
     }
 
     public enum X64Size : byte
