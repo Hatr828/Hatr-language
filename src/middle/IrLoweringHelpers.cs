@@ -509,7 +509,6 @@ namespace Best_language.src.middle
                 }
 
                 var (address, offset) = LowerAddress(binding.Val);
-                address = EmitCopy(address);
 
                 var output = NewIrValue(binding.Val.Type);
                 IrValue? input = null;
@@ -604,5 +603,31 @@ namespace Best_language.src.middle
 
             return initializer.Right[initializer.Right.Count - 1 - idx];
         }
+
+        public static (IrValue[] definitions, IrValue[] uses) GetValues(IrInstruction instruction) => instruction switch
+        {
+            IrDeclaration x => ([x.Left], []),
+            IrParam x => ([x.Left], []),
+            IrConstant x => ([x.Left], []),
+            IrFloatConstant x => ([x.Left], []),
+            IrArrayConstant x => ([x.Left], [.. x.Right]),
+            IrGlobalAddress x => ([x.Address], []),
+            IrLoadFunc x => ([x.Left], []),
+            IrBinary x => ([x.Result], [x.Right, x.Left]),
+            IrUnary x => ([x.Result], [x.Right]),
+            IrConversion x => ([x.Left], [x.Right]),
+            IrVariable x => ([x.Left], [x.Right]),
+            IrLoad x => ([x.Left], [x.Right]),
+            IrStore x => ([], [x.Left, x.Right]),
+            IrIndexedAddress x => ([x.Left], [x.BaseAddress, x.Index]),
+            IrCopyAggregate x => ([], [x.Left, x.Right]),
+            IrPhi x => ([x.Result], [.. x.Incoming.Select(x => x.value)]),
+            IrVaStart x => ([x.Result], []),
+            IrCall x => ([x.Res], [.. x.Params]),
+            IrCallPointer x => ([x.Res], [x.Target, .. x.Params]),
+            IrUndef x => ([x.Right], []),
+            IrInlineAsm x => ([.. x.Bindings.Where(x => x.output.HasValue).Select(x => x.output!.Value)], [.. x.Bindings.Where(x => x.input.HasValue).Select(x => x.input!.Value)]),
+            _ => throw new NotSupportedException(),
+        };
     }
 }

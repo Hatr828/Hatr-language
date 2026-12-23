@@ -4,6 +4,7 @@ using Best_language.src.back.Instructions;
 using Best_language.src.back.Printers;
 using Best_language.src.front;
 using Best_language.src.middle;
+using Best_language.src.optimizations;
 using System.Diagnostics;
 
 namespace Best_language.src
@@ -30,9 +31,8 @@ namespace Best_language.src
 #include <stdio.h>
 
 int main() {
-    printf(""Hello, World!\n"");
     int a = 0;
-    a || 1;
+    a > 1;
     return 0;
 }
 ";
@@ -112,12 +112,40 @@ int main() {
             Console.WriteLine($"IrLowering done in: {sw.ElapsedTicks} ticks");
             Console.WriteLine("\n ---- \n");
 
-            // irProgram = Optimizations.ConstantFolding.Start(irProgram);
             IrPrinter.Print(irProgram);
             Console.WriteLine("\n ---- \n");
 
             Console.Out.Flush();
             sw.Restart();
+
+            Mem2Reg mem2Reg = new();
+            mem2Reg.Run(irProgram, ir.nextId);
+
+            sw.Stop();
+            Console.WriteLine($"Mem2Reg did {mem2Reg.promoted} promotes");
+            Console.WriteLine($"Mem2Reg done in: {sw.ElapsedTicks} ticks");
+            Console.WriteLine("\n ---- \n");
+
+            IrPrinter.Print(irProgram);
+            Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
+            sw.Restart();
+
+            CodeGenPrepare prepare = new();
+            prepare.Run(irProgram);
+
+            sw.Stop();
+            Console.WriteLine($"CodeGenPrepare moved {prepare.moved}");
+            Console.WriteLine($"CodeGenPrepare done in: {sw.ElapsedTicks} ticks");
+            Console.WriteLine("\n ---- \n");
+
+            IrPrinter.Print(irProgram);
+            Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
+            sw.Restart();
+
 
 #if A
             X64CodeGenerator codeGen = new(irProgram);

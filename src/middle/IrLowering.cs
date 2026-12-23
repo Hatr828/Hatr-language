@@ -8,7 +8,7 @@ namespace Best_language.src.middle
 {
     public partial class IrLowering
     {
-        private int _nextId;
+        public int nextId { get; private set; }
         private int _nextLebelId;
         private IrProgram _currentProgram = new();
         private IrFunc _currentFunc = null!;
@@ -21,7 +21,7 @@ namespace Best_language.src.middle
 
         private Fixups _fixups = new();
 
-        private IrValue NewIrValue(TypeSymbol type) => new(_nextId++, type);
+        private IrValue NewIrValue(TypeSymbol type) => new(nextId++, type);
         private string NewLabelName(string name) => $"{name}_{_nextLebelId++}";
 
         public IrProgram Lower(BoundProgram mainNode, Fixups fixup)

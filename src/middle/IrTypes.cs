@@ -35,7 +35,7 @@ namespace Best_language.src.middle
     public class IrBlock(string label, IrTerminator? terminator = null)
     {
         public string Label { get; } = label;
-        public List<IrInstruction> Instructions { get; } = [];
+        public List<IrInstruction> Instructions { get; set; } = [];
         public IrTerminator? Terminator { get; set; } = terminator;
 
         public override string ToString() => $"{GetType().Name}: {Label}";
@@ -59,6 +59,8 @@ namespace Best_language.src.middle
         public string TrueTarget { get; } = trueTarget;
         public string FlaseTarget { get; } = flaseTarget;
         public IrValue Condition { get; } = condition;
+
+        public override string ToString() => $"{GetType().Name}: {Condition} ({TrueTarget}, {FlaseTarget})";
     }
 
     public class IrLoadFunc(string name, IrValue left, bool isImport) : IrInstruction
@@ -103,12 +105,6 @@ namespace Best_language.src.middle
         public TypeSymbol TypeRight { get; } = type;
 
         public override string ToString() => $"{GetType().Name}: {Left}, {Right}({TypeRight})";
-    }
-    public class IrJumpImport(string target) : IrInstruction
-    {
-        public string Target { get; } = target;
-
-        public override string ToString() => $"{GetType().Name}: {Target}";
     }
     public class IrBinary(Operation op, IrValue left, IrValue right, IrValue result) : IrInstruction
     {
@@ -234,7 +230,11 @@ namespace Best_language.src.middle
         public IrValue Result { get; } = res;
         public List<(string fromWhere, IrValue value)> Incoming { get; } = [];
 
-        public override string ToString() => $"{GetType().Name}: {Result}";
+        public override string ToString() => $"{GetType().Name}: {Result} ({string.Join(",", Incoming)})";
+    }
+    public class IrUndef(IrValue right) : IrInstruction
+    {
+        public IrValue Right { get; } = right;
     }
 
     public static class IrPrinter
