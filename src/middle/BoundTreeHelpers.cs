@@ -1,6 +1,7 @@
 ﻿using Best_language.src.front;
+using Best_language.src.front.Parser;
 using Best_language.src.optimizations;
-using Attribute = Best_language.src.front.Attribute;
+using Attribute = Best_language.src.front.Parser.Attribute;
 
 namespace Best_language.src.middle
 {
@@ -409,24 +410,6 @@ namespace Best_language.src.middle
             prev.Type.Attribute += var.Type.Attribute;
             return prev;
         }
-
-        private static Operation GetOperationFromCompoundOperation(Operation op) => op switch
-        {
-            Operation.MinusEquals => Operation.Minus,
-            Operation.PlusEquals => Operation.Plus,
-            Operation.DivideEquals => Operation.Divide,
-            Operation.DivisionRemEquals => Operation.DivisionRem,
-            Operation.MultiplyEquals => Operation.Multiply,
-
-            Operation.BitAndEquals => Operation.BitAnd,
-            Operation.BitOrEquals => Operation.BitOr,
-            Operation.BitXorEquals => Operation.BitXor,
-
-            Operation.LeftShiftEquals => Operation.LeftShift,
-            Operation.RightShiftEquals => Operation.RightShift,
-
-            _ => throw new ArgumentException("Unknown compound operation")
-        };
 
         private static bool CanTakeAddress(BoundExpression ex) => ex switch
         {

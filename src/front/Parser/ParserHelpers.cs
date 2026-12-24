@@ -1,12 +1,12 @@
 ﻿using System.Runtime.InteropServices;
 
-using static Best_language.src.front.TypeSymbolFlags;
+using static Best_language.src.front.Parser.TypeSymbolFlags;
 using static Best_language.src.front.TokenKind;
-using static Best_language.src.front.Operation;
+using static Best_language.src.front.Parser.Operation;
 using System.Text;
 using Best_language.src.back.Instructions;
 
-namespace Best_language.src.front
+namespace Best_language.src.front.Parser
 {
     public partial class Parser
     {

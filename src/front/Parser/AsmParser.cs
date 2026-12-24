@@ -1,13 +1,7 @@
 ﻿using Best_language.src.back.Encoders;
 using Best_language.src.back.Instructions;
-using System;
-using System.Collections.Generic;
-using System.Reflection.Emit;
-using System.Reflection.Metadata.Ecma335;
-using System.Text;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
-namespace Best_language.src.front
+namespace Best_language.src.front.Parser
 {
     class AsmParser(string template, bool extended, List<AsmBinding> bindings)
     {

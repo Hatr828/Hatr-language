@@ -1,7 +1,8 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
+using Best_language.src.front.Parser;
 using Microsoft.Extensions.Caching.Memory;
-using Attribute = Best_language.src.front.Attribute;
+using Attribute = Best_language.src.front.Parser.Attribute;
 
 namespace Best_language.src.middle
 {
@@ -586,7 +587,7 @@ namespace Best_language.src.middle
 
                         if (assignment.Op is Operation op)
                         {
-                            var binaryOp = GetOperationFromCompoundOperation(op);
+                            var binaryOp = op + (Operation.Plus - Operation.PlusEquals);
                             var r = BindExpression(assignment.Right);
 
                             if (left.Type is ArrayTypeSymbol || r.Type is PointerTypeSymbol or ArrayTypeSymbol) throw new ArgumentException("Invalid operands for compound assignment");

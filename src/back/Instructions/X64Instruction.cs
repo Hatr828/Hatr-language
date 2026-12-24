@@ -26,7 +26,7 @@
         push, pop,
         not, neg, @int,
         idiv, div,
-        jnz, jz, jmp,
+        jnz, jz, jmp, jl, jb, jle, jbe, jg, ja, jge, jae,
         call, 
         label,
 

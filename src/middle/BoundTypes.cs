@@ -1,6 +1,7 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
-using Attribute = Best_language.src.front.Attribute;
+using Best_language.src.front.Parser;
+using Attribute = Best_language.src.front.Parser.Attribute;
 
 namespace Best_language.src.middle
 {

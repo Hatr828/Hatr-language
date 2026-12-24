@@ -1,5 +1,6 @@
 using Best_language.src.back.Instructions;
 using Best_language.src.front;
+using Best_language.src.front.Parser;
 using System.Drawing;
 using System.Xml.Linq;
 
@@ -230,7 +231,7 @@ namespace Best_language.src.middle
         public IrValue Result { get; } = res;
         public List<(string fromWhere, IrValue value)> Incoming { get; } = [];
 
-        public override string ToString() => $"{GetType().Name}: {Result} ({string.Join(",", Incoming)})";
+        public override string ToString() => $"{GetType().Name}: {Result} ({string.Join(", ", Incoming)})";
     }
     public class IrUndef(IrValue right) : IrInstruction
     {

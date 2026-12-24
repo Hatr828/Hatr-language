@@ -1,4 +1,5 @@
 using Best_language.src.front;
+using Best_language.src.front.Parser;
 using Microsoft.Extensions.FileProviders;
 using System.Diagnostics;
 using System.Net;
@@ -267,7 +268,7 @@ namespace Best_language.src.middle
                         Emit(new IrLoad(res, address, offset));
                         return res;
                     }
-                case BoundAssignmentExpression { Op: Operation op} assignment:
+                case BoundAssignmentExpression { Op: Operation op } assignment:
                     {
                         
                         var (address, offset) = LowerAddress(assignment.Left);
@@ -458,7 +459,17 @@ namespace Best_language.src.middle
 
                         IrValue left = NewIrValue(conversion.Type);
 
-                        Emit(new IrConversion(left, right));
+                        var helper = (right.Type, left.Type) switch
+                        {
+                            (IntegerTypeSymbol { IsSigned: false, Size: TypeSize.qword }, FloatTypeSymbol { Size: TypeSize.dword }) => "__u64_to_float",
+                            (IntegerTypeSymbol { IsSigned: false, Size: TypeSize.qword }, FloatTypeSymbol { Size: TypeSize.qword }) => "__u64_to_double",
+                            (FloatTypeSymbol { Size: TypeSize.dword }, IntegerTypeSymbol { IsSigned: false, Size: TypeSize.qword }) => "__float_to_u64",
+                            (FloatTypeSymbol { Size: TypeSize.qword }, IntegerTypeSymbol { IsSigned: false, Size: TypeSize.qword }) => "__double_to_u64",
+                            _ => null,
+                        };
+
+                        if (helper is not null) Emit(new IrCall(helper, [right], left, false));
+                        else Emit(new IrConversion(left, right));
 
                         return left;
                     }

@@ -88,5 +88,42 @@ namespace Best_language.src.front
             _includeDepth--;
             (_tokens, _currentPath, _idx, _conditionals, _lineOffset, _logicalPath) = previous;
         }
+
+        private const string CodePrelude = @"
+static float __u64_to_float(unsigned long long x)
+{
+    if ((x >> 63) == 0) return (float)(long long)x;
+    
+    return (float)(long long)((x >> 1) | (x & 1ULL)) * 2.0f;
+}
+
+static double __u64_to_double(unsigned long long x)
+{
+    long long high = (long long)(x >> 32);
+    long long low = (long long)(x & 0xffffffffULL);
+
+    return (double)high * 4294967296.0 + (double)low;
+}
+
+static unsigned long long __float_to_u64(float x)
+{
+    const unsigned long long high_bit = 1ULL << 63;
+    const float limit = (float)(1LL << 62) * 2.0f;
+
+    if (x < limit) return (unsigned long long)(long long)x;
+    
+    return high_bit +(unsigned long long)(long long)(x - limit);
+}
+
+static unsigned long long __double_to_u64(double x)
+{
+    const unsigned long long high_bit = 1ULL << 63;
+    const float limit = (float)(1LL << 62) * 2.0f;
+    
+    if (x < limit) return (unsigned long long)(long long)x;
+
+    return high_bit +(unsigned long long)(long long)(x - limit);
+}
+";
     }
 }

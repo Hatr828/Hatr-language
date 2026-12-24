@@ -1,9 +1,10 @@
+using Best_language.src.front.Parser;
 using Best_language.src.optimizations;
 using System.Data;
 using System.Globalization;
 using System.Text;
 
-namespace Best_language.src.front
+namespace Best_language.src.front.Parser
 {
     public partial class Parser
     {

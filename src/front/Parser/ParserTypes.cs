@@ -1,7 +1,7 @@
 using Best_language.src.back.Instructions;
 using System.Linq.Expressions;
 
-namespace Best_language.src.front
+namespace Best_language.src.front.Parser
 {
     public closed class AstNode
     {
@@ -478,17 +478,16 @@ namespace Best_language.src.front
     public enum Operation
     {
         // do not move
-
         PlusEquals, MinusEquals, MultiplyEquals,
-        BitAndEquals, BitOrEquals, BitXorEquals,
+        BitAndEquals, BitXorEquals, BitOrEquals, 
+        DivideEquals, DivisionRemEquals, RightShiftEquals, LeftShiftEquals,
 
-        Plus, Minus, Multiply,
-        BitXor, BitAnd, BitOr,
+        Plus, Minus,  Multiply,
+        BitAnd, BitXor, BitOr, 
+        Divide, DivisionRem, RightShift, LeftShift,
 
-        DivideEquals, Divide,
         //
         Dereference, ReferenceOf,
-        DivisionRemEquals, DivisionRem,
 
         PlusPlusRight, PlusPlusLeft,
         MinusMinusRight, MinusMinusLeft,
@@ -500,9 +499,6 @@ namespace Best_language.src.front
         //
 
         BitNot,
-
-        RightShift, LeftShift,
-        RightShiftEquals, LeftShiftEquals,
 
         And, Or, Not
     }

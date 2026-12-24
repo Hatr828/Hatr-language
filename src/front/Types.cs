@@ -1,5 +1,7 @@
-﻿using System.Runtime.CompilerServices;
+﻿using Best_language.src.front.Parser;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
+using Attribute = Best_language.src.front.Parser.Attribute;
 
 namespace Best_language.src.front
 {

@@ -1,6 +1,6 @@
 ﻿using Best_language.src.front;
 using Best_language.src.middle;
-using static Best_language.src.front.Operation;
+using static Best_language.src.front.Parser.Operation;
 
 namespace Best_language.src.optimizations
 {

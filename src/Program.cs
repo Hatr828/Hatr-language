@@ -3,6 +3,7 @@ using Best_language.src.back.Encoders;
 using Best_language.src.back.Instructions;
 using Best_language.src.back.Printers;
 using Best_language.src.front;
+using Best_language.src.front.Parser;
 using Best_language.src.middle;
 using Best_language.src.optimizations;
 using System.Diagnostics;
@@ -141,6 +142,31 @@ int main() {
             Console.WriteLine("\n ---- \n");
 
             IrPrinter.Print(irProgram);
+            Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
+            sw.Restart();
+
+            x64MIR mir = new();
+            var MirFuncs = mir.Lower(irProgram);
+
+            sw.Stop();
+            Console.WriteLine($"X64Mir done in: {sw.ElapsedTicks} ticks");
+            Console.WriteLine("\n ---- \n");
+
+            MirPrinter.Print(MirFuncs);
+            Console.WriteLine("\n ---- \n");
+
+            Console.Out.Flush();
+            sw.Restart();
+
+            PhiElimination.Run(MirFuncs);
+
+            sw.Stop();
+            Console.WriteLine($"PhiElimination done in: {sw.ElapsedTicks} ticks");
+            Console.WriteLine("\n ---- \n");
+
+            MirPrinter.Print(MirFuncs);
             Console.WriteLine("\n ---- \n");
 
             Console.Out.Flush();

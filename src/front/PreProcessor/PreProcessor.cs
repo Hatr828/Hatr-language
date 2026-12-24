@@ -1,6 +1,8 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using Best_language.src.front.Parser;
 using System.Globalization;
 using System.Text;
+
+using CParser = Best_language.src.front.Parser.Parser;
 
 namespace Best_language.src.front
 {
@@ -39,6 +41,8 @@ namespace Best_language.src.front
             _tokens = tokens.ConvertAll(token => new TokenExpansion(token));
 
             AddBasicDefinitions();
+
+            ProcessFile(new Lexer(CodePrelude).GetTokens(), CodePrelude, path);
 
             PreProcessCore();
 
@@ -294,7 +298,7 @@ namespace Best_language.src.front
                 conditionTokens.Add(token);
             }
 
-            bool condition = new Parser().PreprocessorExpresion(conditionTokens);
+            bool condition = new CParser().PreprocessorExpresion(conditionTokens);
 
             _conditionals.Push(new()
             {
@@ -337,7 +341,7 @@ namespace Best_language.src.front
                 conditionTokens.Add(token);
             }
 
-            bool condition = new Parser().PreprocessorExpresion(conditionTokens);
+            bool condition = new CParser().PreprocessorExpresion(conditionTokens);
 
             bool isParentActive = _conditionals.Count <= 0 || conditional.IsActive;
 

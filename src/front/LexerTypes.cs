@@ -185,6 +185,10 @@ namespace Best_language.src.front
             ["B"] = TokenKind.B,
 
             ["Ul"] = TokenKind.UL,
+            ["LL"] = TokenKind.LL,
+            ["ll"] = TokenKind.LL,
+            ["Ll"] = TokenKind.LL,
+            ["lL"] = TokenKind.LL,
             ["Lu"] = TokenKind.LU,
             ["uL"] = TokenKind.UL,
             ["lU"] = TokenKind.LU,
